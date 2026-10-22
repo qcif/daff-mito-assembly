@@ -308,7 +308,7 @@ class BarcodeAnnotationAgreementTests(unittest.TestCase):
             return (w["mrna_id"], w["start"], w["end"])
 
         self.assertEqual(sorted(map(key, c5)), sorted(map(key, c8)))
-        self.assertEqual(sorted(w["mrna_id"] for w in c5), ["MP1", "MP2"])
+        self.assertEqual(sorted(w["mrna_id"] for w in c5), ["MP1", "MP2"])
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 **Phase:** P4b (plant annotation arms). Rolled out of task
 32_research_plastid_noncds.md §7.2 and §7.5.
 
-**Status:** open. **No preconditions.** Independent of task
+**Status:** done, pending merge. **No preconditions.** Independent of task
 64_protein_panel_label_check.md and task 65_plastid_noncds_barrnap.md.
 Should land before task 66_plastid_map_structure.md, whose §3.3 makes
 the same clustering change in the map and should reuse this task's
@@ -321,16 +321,16 @@ task 65 add to this file. Create it here so they extend it.
 
 ## 7. Checklist
 
-- [ ] §2.1 shared clustering in one module; C5 and C8 call it
-- [ ] §2.2 `-G` per-target param wired and recorded in provenance
-- [ ] §2.3 frameshifts classified; todo items added
-- [ ] §5.1 unit tests; 100 % branch on C5, C8 and the shared module;
+- [x] §2.1 shared clustering in one module; C5 and C8 call it
+- [x] §2.2 `-G` per-target param wired and recorded in provenance
+- [x] §2.3 frameshifts classified; todo items added
+- [x] §5.1 unit tests; 100 % branch on C5, C8 and the shared module;
       flake8 clean
-- [ ] §5.2 stub run passes
-- [ ] §5.3 before/after recorded; no barcode lost or degraded;
+- [x] §5.2 stub run passes
+- [x] §5.3 before/after recorded; no barcode lost or degraded;
       `plant_pt/annotation_bounds.json` created and asserted
-- [ ] §6 spec updated
-- [ ] Outcomes section written
+- [x] §6 spec updated
+- [x] Outcomes section written
 
 ## Outcomes
 
@@ -365,11 +365,65 @@ task 65 add to this file. Create it here so they extend it.
   intron cap.
 - todo.md: barcode `length % 3` item added.
 
-### Not done: this machine has no nextflow, docker or fixture outputs
+### Verification (2026-10-23, workstation)
 
-- §5.2 stub run, §5.3 before/after integration runs, and the 100 % branch
-  coverage / flake8 checks (`coverage` and `flake8` are not installed
-  here) were not run. Run them in CI or on the workstation.
-- §2.3 frameshift diagnosis needs `cds.gff` from `INT-PLANT-01-pt`, so it
-  was not done. Consequently the spec §9 item 6 finding and the possible
-  Annotation todo item (§2.3 points 2 and 3) are still to write.
+- flake8 clean (`scripts/tests/test_annotation_gff.py` had been saved
+  with CRLF line endings, which flake8 flagged as E303; normalised to
+  LF). `scripts/pytest.sh`: 1,024 tests pass, 100 % branch coverage on
+  every module including `annotation_gff.py`, `annotate_summary.py`,
+  `validate_barcodes.py` and `select_genetic_code.py`.
+- §5.2: `nextflow run . -profile stub -stub-run` passes (51 tasks, 0
+  failed). Note: Nextflow 26.10.3 on this machine rejects `nextflow.config`
+  under its default syntax parser (`if` at line 20, also on main); the run
+  used `NXF_SYNTAX_PARSER=v1`.
+- §5.3: `-profile integration` was run for `INT-PLANT-01-pt` and
+  `INT-ANIMAL-01` (bundle `v2026.10_1`), with outputs compared to the
+  2026-10-13 run (bundle `v2026.09_1`). Because the bundle changed, the
+  clustering effect was isolated by running old (main) and new clustering
+  on the same `cds.gff`. `INT-PLANT-01-mt` was not re-run: old and new
+  clustering give identical winners on its existing `cds.gff`, and its
+  cap is unchanged (200,000).
+  - **Barcodes (contractual):** `INT-PLANT-01-pt` `validation.tsv` is
+    identical to the baseline (six loci, all `pass`, same coordinates and
+    identities). `INT-ANIMAL-01` runs to `status: ok`, 13 CDS agreed with
+    MITOS2, 0 coordinate conflicts, completeness 1.0 (the baseline's
+    assembly contigs are numbered differently, so a row-by-row diff is
+    not meaningful).
+  - **`INT-PLANT-01-pt` annotation:** `rpl2` 1 -> 2, as expected;
+    `ndhB`, `rps7`, `rpl23`, `ycf2` keep 2 copies (the new
+    `ir_pair_genes` assertion holds). Other count changes in the full run
+    (`cemA` 2->1, `ycf3` 2->1, `rpl32` 5->4) come from the bundle change
+    (task 64 panel fixes), not this task.
+  - Intron cap alone fixes the bridge: old clustering on the `-G 5000`
+    output already gives two `rpl2` copies. With the old bundle and
+    `-G 5000`, `rps19` additionally went 1 -> 3 (two IR-copy hits, at 110,954
+    and 130,072, at the same offsets as the `rpl2` IR copies; they were
+    absent from the `-G 200000` result, cause not investigated), and `petN`/`psaC` moved by 3 and 6 bp
+    (non-barcode genes; miniprot's chaining changes slightly with `-G`).
+  - **Deviation from expectation:** the strand split also exposes
+    low-identity antisense hits that span clustering used to hide behind
+    the real locus. `INT-ANIMAL-01` publishes a second `ND6` mRNA on the
+    opposite strand (identity 0.24, `qcovhsp` 23) where the brief expected
+    no change; `INT-PLANT-01-pt` `rpl32` gains one 0.61-identity antisense
+    feature on the old-bundle `cds.gff` (3 -> 4 on the new one). No
+    barcode locus is affected and no crosscheck conflict arises. Not
+    fixed here; see tasks/todo.md.
+- §2.3 frameshift diagnosis (miniprot `cg:Z:` `F`/`G` ops located on the
+  winning `-G 5000` hit; ~62 nt around each site aligned to
+  `NC_018117.1`; `atpF`, `rpoC1`, `ndhB` (both IR copies), `clpP` and the
+  six barcode genes; 41 sites): **40 are single-base deletions in the
+  assembly relative to the reference** (the reference has an extra base,
+  nearly all in homopolymers of 3-9 bases; e.g. `atpF` A7 vs A8, `rbcL` G5
+  vs G6, `atpB` T9 vs T10). One (`rpoC1` `2F`, assembly 21,250-21,251) has
+  an assembly identical to the reference: an alignment artifact, but it
+  sits 59 nt from an exon edge, not at a splice junction. `atpF`'s
+  frameshift, 14 nt before its junction, is a real assembly indel and not a
+  junction misplacement. So no splice-junction artifacts were found, the
+  confidence score is doing its job, and no Annotation todo item was added
+  for phase-based translation. Finding recorded in spec §9 item 6. The
+  `length % 3` barcode todo is in tasks/todo.md.
+
+### Notes for later
+
+- Weak antisense hits newly published: see the Annotation item in
+  tasks/todo.md (task 63).
