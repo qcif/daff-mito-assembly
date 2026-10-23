@@ -3,7 +3,7 @@
 **Phase:** P4b (plant annotation arms). Rolled out of task
 32_research_plastid_noncds.md §7.2 and §7.5.
 
-**Status:** done, pending merge. **No preconditions.** Independent of task
+**Status:** in progress: §8 follow-up open; §1–§7 done. **No preconditions.** Independent of task
 64_protein_panel_label_check.md and task 65_plastid_noncds_barrnap.md.
 Should land before task 66_plastid_map_structure.md, whose §3.3 makes
 the same clustering change in the map and should reuse this task's
@@ -332,6 +332,91 @@ task 65 add to this file. Create it here so they extend it.
 - [x] §6 spec updated
 - [x] Outcomes section written
 
+## 8. Follow-up: drop same-gene winners that overlap on opposite strands
+
+Added 2026-10-23 after the §5.3 runs, approved as part of this task.
+
+### 8.1 Problem
+
+Splitting loci by strand (§2.1) lets a weak hit on the opposite strand
+become its own locus. Span clustering used to merge it into the real
+locus, where it lost on identity. Now it wins its own one-hit locus and
+gets published:
+
+- `INT-ANIMAL-01`: a second `ND6` mRNA, identity 0.24, `qcovhsp` 23,
+  on the strand opposite the real `ND6` (identity 0.66), overlapping it.
+- `INT-PLANT-01-pt` (2026-10-13 `cds.gff`, `-G 5000`): an `rpl32`
+  feature at 126,557–126,757 (+, identity 0.61) over the real `rpl32` at
+  126,608–126,759 (−, identity 0.92).
+
+On main, `INT-ANIMAL-01` publishes one `ND6`, so merging §2.1 as it is
+would make the published annotation worse.
+
+### 8.2 Rule
+
+A real gene never has exons overlapping a copy of itself on the other
+strand. So when two winners of the same gene on the same contig are on
+opposite strands and `exons_overlap()` is true for them, one of them is
+an artifact. Keep the better one by `_winner_key` (identity, then
+leftmost start, then end, then lowest `mrna_id`) and drop the other.
+
+- The rule has no threshold, so nothing is tuned on the fixtures
+  (spec §5.1). An identity floor was considered and rejected for that
+  reason.
+- Apply it after per-strand clustering, inside the shared
+  `cluster_loci` in `bin/annotation_gff.py`, so C5 and C8 still agree
+  (§3, barcode coherence).
+- Resolve chains deterministically: process winners in `_winner_key`
+  order and drop any winner that overlaps an already-kept winner on the
+  opposite strand.
+- This respects task 31 §4 point 6 (never de-duplicate by gene name),
+  because the rule acts only on overlapping exons. Inverted-repeat
+  copies sit at mirrored positions and never overlap, so both are kept.
+- §2.4 stays out of scope: this rule covers the *same* gene name only,
+  never two different names on the same exons (task 64).
+
+### 8.3 Tests
+
+Add to `scripts/tests/test_annotation_gff.py`, keeping 100 % branch
+coverage:
+
+- **`ND6` shape:** a strong hit on − and a weak hit on + with
+  overlapping exons give one winner, the strong one. The same holds with
+  the strands swapped.
+- **No overlap, both kept:** the existing §5.1 rule "identical exons on
+  opposite strands give two loci" changes. Identical exons now give one
+  locus. Replace it with opposite-strand hits that do *not* overlap,
+  which give two loci.
+- **`rpl2` and IR copies:** the existing tests pass unchanged.
+- **Tie:** equal identity on opposite strands drops the same hit
+  whatever the input order.
+- **Chain:** A (+) overlaps B (−), and B overlaps C (+), but A does not
+  overlap C. With A best, A and C are kept and B is dropped.
+- **C5/C8 agreement:** this test still passes.
+
+### 8.4 Verification
+
+- Re-run the old-versus-new clustering comparison on the existing
+  `cds.gff` of all three fixtures. Expected: the `ND6` and `rpl32`
+  antisense features go, and nothing else changes compared with the
+  §5.3 results. In particular `rpl2` stays at 2 and every
+  `ir_pair_genes` gene keeps at least 2 copies.
+- Re-run `-profile integration` for `INT-ANIMAL-01` (about 5 minutes).
+  Expected: one `ND6`, `status: ok`, 0 cross-check conflicts, barcodes
+  unchanged.
+- No full `INT-PLANT-01-pt` re-run is needed if the comparison matches,
+  because this rule changes only which clustered winners are kept.
+- spec/02-stages.md C5/C8 rows: add the opposite-strand rule to the
+  locus-clustering description.
+- Remove the "Weak antisense hits" item from tasks/todo.md (Annotation).
+
+### 8.5 Checklist
+
+- [ ] §8.2 opposite-strand suppression in `cluster_loci`
+- [ ] §8.3 unit tests; 100 % branch; flake8 clean
+- [ ] §8.4 fixture comparison and `INT-ANIMAL-01` run recorded in Outcomes
+- [ ] §8.4 spec C5/C8 rows updated; todo item removed
+
 ## Outcomes
 
 ### Done (2026-10-22, worktree `task-63`)
@@ -425,5 +510,4 @@ task 65 add to this file. Create it here so they extend it.
 
 ### Notes for later
 
-- Weak antisense hits newly published: see the Annotation item in
-  tasks/todo.md (task 63).
+- Weak antisense hits newly published: addressed by §8.
