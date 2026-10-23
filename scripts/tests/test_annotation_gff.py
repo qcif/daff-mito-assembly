@@ -156,10 +156,44 @@ class ClusterLociTests(unittest.TestCase):
             ])["rpl2"]
             self.assertEqual(ids(winners), sorted(["plus", minus_winner]))
 
-    def test_opposite_strands_are_separate_loci(self):
+    def test_opposite_strands_without_overlap_are_separate_loci(self):
         winners = cluster([
             rec("g", "c", "+", [(1, 100)], 0.9, "a"),
-            rec("g", "c", "-", [(1, 100)], 0.8, "b"),
+            rec("g", "c", "-", [(200, 300)], 0.8, "b"),
+        ])["g"]
+        self.assertEqual(ids(winners), ["a", "b"])
+
+    def test_weak_antisense_overlap_is_dropped(self):
+        for strong, weak in (("+", "-"), ("-", "+")):
+            winners = cluster([
+                rec("ND6", "c", strong, [(100, 400)], 0.66, "real"),
+                rec("ND6", "c", weak, [(150, 300)], 0.24, "anti"),
+            ])["ND6"]
+            self.assertEqual(ids(winners), ["real"])
+
+    def test_opposite_strand_tie_is_independent_of_input_order(self):
+        hits = [
+            rec("g", "c", "+", [(10, 100)], 0.9, "plus"),
+            rec("g", "c", "-", [(1, 100)], 0.9, "minus"),
+        ]
+        forward = cluster([dict(h) for h in hits])["g"]
+        backward = cluster([dict(h) for h in reversed(hits)])["g"]
+        self.assertEqual(ids(forward), ["minus"])
+        self.assertEqual(ids(backward), ["minus"])
+
+    def test_opposite_strand_chain_keeps_the_ends(self):
+        # A(+) overlaps B(-), B overlaps C(+), A and C are disjoint.
+        winners = cluster([
+            rec("g", "c", "+", [(1, 100)], 0.9, "A"),
+            rec("g", "c", "-", [(90, 210)], 0.8, "B"),
+            rec("g", "c", "+", [(200, 300)], 0.85, "C"),
+        ])["g"]
+        self.assertEqual(ids(winners), ["A", "C"])
+
+    def test_antisense_on_another_contig_is_kept(self):
+        winners = cluster([
+            rec("g", "c1", "+", [(1, 100)], 0.9, "a"),
+            rec("g", "c2", "-", [(1, 100)], 0.5, "b"),
         ])["g"]
         self.assertEqual(ids(winners), ["a", "b"])
 

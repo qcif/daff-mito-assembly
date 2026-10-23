@@ -134,7 +134,9 @@ def cluster_loci(records: list, gene_key) -> dict:
     Hits share a locus when they have the same gene (per ``gene_key``),
     contig and strand and an exon of one overlaps an exon of the other,
     transitively. A hit lying in another's intron is a separate locus,
-    as is the same gene elsewhere (an inverted-repeat copy). Each
+    as is the same gene elsewhere (an inverted-repeat copy). A winner
+    whose exons overlap a better winner of the same gene on the
+    opposite strand is dropped as an antisense artifact. Each
     record needs ``gene``, ``seqid``, ``strand``, ``cds`` (exon pairs)
     and ``identity``; ``start`` and ``end`` are set on it. Returns
     {gene: [winner, ...]}.
@@ -152,6 +154,25 @@ def cluster_loci(records: list, gene_key) -> dict:
             min(component, key=_winner_key)
             for component in _components(recs)
         )
-    for winners in winners_by_gene.values():
-        winners.sort(key=lambda r: (r["seqid"], r["start"], r["end"]))
+    for gene, winners in winners_by_gene.items():
+        kept = _drop_opposite_strand(winners)
+        kept.sort(key=lambda r: (r["seqid"], r["start"], r["end"]))
+        winners_by_gene[gene] = kept
     return winners_by_gene
+
+
+def _drop_opposite_strand(winners: list) -> list:
+    """Drop winners whose exons overlap a better winner of the same
+    gene on the opposite strand of the same contig. Winners are taken
+    best first, so chains resolve the same way whatever the input
+    order."""
+    kept = []
+    for rec in sorted(winners, key=_winner_key):
+        if not any(
+            k["seqid"] == rec["seqid"]
+            and k["strand"] != rec["strand"]
+            and exons_overlap(k["cds"], rec["cds"])
+            for k in kept
+        ):
+            kept.append(rec)
+    return kept

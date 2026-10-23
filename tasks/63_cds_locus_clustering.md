@@ -412,8 +412,8 @@ coverage:
 
 ### 8.5 Checklist
 
-- [ ] §8.2 opposite-strand suppression in `cluster_loci`
-- [ ] §8.3 unit tests; 100 % branch; flake8 clean
+- [x] §8.2 opposite-strand suppression in `cluster_loci`
+- [x] §8.3 unit tests; 100 % branch; flake8 clean
 - [ ] §8.4 fixture comparison and `INT-ANIMAL-01` run recorded in Outcomes
 - [ ] §8.4 spec C5/C8 rows updated; todo item removed
 
@@ -511,3 +511,28 @@ coverage:
 ### Notes for later
 
 - Weak antisense hits newly published: addressed by §8.
+
+### §8 implementation (2026-10-23)
+
+`_drop_opposite_strand` in `bin/annotation_gff.py`, called from
+`cluster_loci`; five new tests, 100 % branch coverage, flake8 clean.
+Old-versus-new comparison on the saved `cds.gff` of each fixture
+(pre-§8 against §8 clustering):
+
+- `INT-PLANT-01-pt` (and the `mp/` variants): only the `rpl32` + 0.612
+  antisense feature goes (88 to 87). `rpl2` and the IR pairs are unchanged.
+- `INT-ANIMAL-01`: 40 to 39. The feature dropped is an `ND2` on `-`
+  (identity 0.251, 6790-16640), overlapping the real `ND2` (+, 0.714).
+  This one was not in §8.1.
+- **The `ND6` antisense hit is not removed.** It is `MP008600`, `-`,
+  identity 0.2386, exons 8377-8707 and 9548-9738, against the real `ND6`
+  (+, 0.6585) at 9866-10355. They are 128 nt apart, with no exon and no
+  span overlap, so §8.2 cannot drop it. §8.1 was wrong to call it
+  overlapping. On main it was absorbed only because another `ND6`
+  hit (`MP008604`, +, 3280-10327, identity 0.32) spans both under span
+  clustering. So `INT-ANIMAL-01` still publishes two `ND6` features with
+  §8 as briefed. The §8.4 `INT-ANIMAL-01` re-run was not done, as the
+  comparison already shows `ND6` unresolved.
+
+Needs a decision before the task can close: no rule that depends only on
+overlap separates this `ND6` from a legitimate second locus.
