@@ -120,14 +120,19 @@ class BaseCase(unittest.TestCase):
         fasta_path = self._write("target.fasta", fasta_text)
         loci_path = self._write(
             "loci.json", json.dumps({assembly_target: loci}))
+        gene_sets_path = self._write(
+            "gene_sets.json", json.dumps({"sets": {assembly_target: {
+                "protein_coding": ["COX1", "ATP6"],
+                "protein_coding_aliases": {"COX1": ["COI"]},
+            }}}))
         out_fasta = self.tmp / "barcodes.fasta"
         out_coords = self.tmp / "coords.gff"
         out_tsv = self.tmp / "validation.tsv"
 
         vb.run(
-            gff_path, fasta_path, assembly_target, loci_path, tables,
-            min_identity, out_fasta, out_coords, out_tsv,
-            partial_min_nt=partial_min_nt,
+            gff_path, fasta_path, assembly_target, loci_path,
+            gene_sets_path, tables, min_identity, out_fasta, out_coords,
+            out_tsv, partial_min_nt=partial_min_nt,
         )
         return out_fasta, out_coords, out_tsv
 
@@ -202,6 +207,27 @@ class TestCaseMatrix(BaseCase):
 
         self.assertEqual(self._fasta_headers(out_fasta)[0][:4], "COX1")
         self.assertEqual(self._tsv_rows(tsv)[0]["status"], "pass")
+
+    def test_alias_labelled_best_hit_is_the_barcode(self):
+        seq = clean_cds(20)
+        seqid = "contig_1"
+        gff_lines = (
+            feature_lines(
+                "MP000001", seqid, 1, len(seq), "+", "ACC1_COX1", 0.7)
+            + feature_lines(
+                "MP000002", seqid, 1, len(seq), "+", "ACC2_COI", 0.95)
+        )
+
+        out_fasta, _coords, tsv = self._run(
+            gff_lines, {seqid: seq}, ["COX1"], "animal_mt", [2, 5])
+
+        rows = self._tsv_rows(tsv)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["status"], "pass")
+        self.assertEqual(rows[0]["identity"], "0.95")
+        self.assertEqual(
+            self._fasta_headers(out_fasta),
+            [f"COX1_{seqid}_1_{len(seq)}"])
 
     def test_case4_strand_handling_reverse_complement(self):
         seq = clean_cds(20)
@@ -388,6 +414,10 @@ class TestCaseMatrix(BaseCase):
                 loci_path = self._write(
                     f"loci_{id(gff_lines)}.json",
                     json.dumps({"animal_mt": loci}))
+                gene_sets_path = self._write(
+                    "gene_sets.json",
+                    json.dumps({"sets": {"animal_mt": {
+                        "protein_coding": ["COX1"]}}}))
                 out_fasta = self.tmp / f"bc_{id(gff_lines)}.fasta"
                 out_coords = self.tmp / f"co_{id(gff_lines)}.gff"
                 out_tsv = self.tmp / f"va_{id(gff_lines)}.tsv"
@@ -398,6 +428,7 @@ class TestCaseMatrix(BaseCase):
                     "--target-fasta", str(fasta_path),
                     "--assembly-target", "animal_mt",
                     "--locus-panel", str(loci_path),
+                    "--gene-sets", str(gene_sets_path),
                     "--genetic-codes", "2,5",
                     "--min-identity", "60",
                     "--out-fasta", str(out_fasta),
@@ -469,7 +500,7 @@ class TestParserEdgeCases(unittest.TestCase):
             {"gene": "COX1", "seqid": "c1", "strand": "+",
              "cds": [(9000, 9100)], "identity": 0.4},
         ]
-        winners = vb.cluster_by_locus(records)
+        winners = vb.cluster_by_locus(records, {})
         self.assertEqual(len(winners["COX1"]), 2)
         identities = sorted(r["identity"] for r in winners["COX1"])
         self.assertEqual(identities, [0.4, 0.9])

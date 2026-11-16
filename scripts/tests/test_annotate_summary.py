@@ -616,16 +616,24 @@ class TestNameNormalisation(RunHelper):
         self.assertIn("trnF(gaa)", gff_text)
         self.assertNotIn("CYTB", summary["protein_coding_genes_missing"])
 
-    def test_mt_prefix_stripped(self):
-        self.assertEqual(
-            asum.normalise_gene_symbol("MT-CO1"), "CO1")
 
-    def test_fragment_suffix_stripped(self):
-        self.assertEqual(asum.normalise_gene_symbol("atp8_0"), "ATP8")
-        self.assertEqual(asum.normalise_gene_symbol("cox1_1"), "COX1")
+class TestCanonicalNameInGff(RunHelper):
+    """Winners are clustered on the canonical gene symbol and carry
+    Name=<canonical>; Target= keeps the raw reference label."""
 
-    def test_fragment_suffix_does_not_eat_real_trailing_digits(self):
-        self.assertEqual(asum.normalise_gene_symbol("nad4l"), "NAD4L")
+    def test_spelling_variants_give_one_named_winner(self):
+        cds_gff = self.write_cds_gff([
+            ("cytb", "contig_1", 419, 1197, "+", 0.80),
+            ("CYTB", "contig_1", 419, 1197, "+", 0.85),
+            ("cob", "contig_1", 419, 1200, "+", 0.90),
+        ])
+        summary, gff_text = self.run_c8(cds_gff)
+        mrnas = [
+            ln for ln in gff_text.splitlines() if "\tmRNA\t" in ln]
+        self.assertEqual(len(mrnas), 1)
+        self.assertIn("Name=CYTB", mrnas[0])
+        self.assertIn("_cob ", mrnas[0])
+        self.assertEqual(summary["feature_counts"]["CDS"], 1)
 
 
 class TestMultiRecord(RunHelper):
@@ -1296,6 +1304,7 @@ def _cds_rec(gene, seqid, start, end, identity, strand="+"):
     return {
         "gene": gene, "seqid": seqid, "identity": identity,
         "strand": strand, "cds": [(start, end)],
+        "mrna_line": "c1\tminiprot\tmRNA\t1\t2\t.\t+\t.\tID=MP1",
     }
 
 
@@ -1309,7 +1318,7 @@ class TestClusterCdsByGene(unittest.TestCase):
             _cds_rec("COX1", "c1", 1, 10, 0.5),
             _cds_rec("COX1", "c1", 10, 20, 0.9),
         ]
-        winners = asum.cluster_cds_by_gene(recs)
+        winners = asum.cluster_cds_by_gene(recs, {})
         self.assertEqual(len(winners["COX1"]), 1)
         self.assertEqual(winners["COX1"][0]["identity"], 0.9)
 
@@ -1318,7 +1327,7 @@ class TestClusterCdsByGene(unittest.TestCase):
             _cds_rec("COX1", "c1", 10, 100, 0.9),
             _cds_rec("COX1", "c1", 20, 30, 0.5),
         ]
-        winners = asum.cluster_cds_by_gene(recs)
+        winners = asum.cluster_cds_by_gene(recs, {})
         self.assertEqual(len(winners["COX1"]), 1)
         self.assertEqual(winners["COX1"][0]["identity"], 0.9)
 
@@ -1331,7 +1340,7 @@ class TestClusterCdsByGene(unittest.TestCase):
             _cds_rec("COX1", "c1", 8, 20, 0.6),
             _cds_rec("COX1", "c1", 15, 25, 0.95),
         ]
-        winners = asum.cluster_cds_by_gene(recs)
+        winners = asum.cluster_cds_by_gene(recs, {})
         self.assertEqual(len(winners["COX1"]), 1)
         self.assertEqual(winners["COX1"][0]["identity"], 0.95)
 
@@ -1340,7 +1349,7 @@ class TestClusterCdsByGene(unittest.TestCase):
             _cds_rec("COX1", "c1", 1, 10, 0.5),
             _cds_rec("COX1", "c1", 100, 110, 0.9),
         ]
-        winners = asum.cluster_cds_by_gene(recs)
+        winners = asum.cluster_cds_by_gene(recs, {})
         self.assertEqual(len(winners["COX1"]), 2)
         identities = sorted(r["identity"] for r in winners["COX1"])
         self.assertEqual(identities, [0.5, 0.9])
@@ -1350,7 +1359,7 @@ class TestClusterCdsByGene(unittest.TestCase):
             _cds_rec("COX1", "c1", 1, 100, 0.5),
             _cds_rec("COX1", "c2", 1, 100, 0.9),
         ]
-        winners = asum.cluster_cds_by_gene(recs)
+        winners = asum.cluster_cds_by_gene(recs, {})
         self.assertEqual(len(winners["COX1"]), 2)
 
     def test_clustering_is_not_quadratic_in_cluster_size(self):
@@ -1374,7 +1383,7 @@ class TestClusterCdsByGene(unittest.TestCase):
                 "COX1", "c1", CountingInt(i), CountingInt(n + i), 0.5)
             for i in range(n)
         ]
-        winners = asum.cluster_cds_by_gene(recs)
+        winners = asum.cluster_cds_by_gene(recs, {})
         self.assertEqual(len(winners["COX1"]), 1)
         # O(n) allows a small constant-factor slack; O(n^2) would be
         # ~125,000 comparisons at n=500.
@@ -1402,11 +1411,6 @@ class TestHelperUnits(unittest.TestCase):
         a = {"seqid": "c1", "start": 1, "end": 10}
         b = {"seqid": "c1", "start": 20, "end": 30}
         self.assertFalse(asum.overlaps(a, b))
-
-    def test_build_alias_index_no_aliases_key(self):
-        gene_set = {"protein_coding": ["COX1"]}
-        index = asum.build_alias_index(gene_set)
-        self.assertEqual(index, {"COX1": "COX1"})
 
 
 if __name__ == "__main__":

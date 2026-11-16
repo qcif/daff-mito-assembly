@@ -92,6 +92,21 @@ class TranslateAnnotationCdsTests(BaseCase):
         self.assertEqual(
             atp6.splitlines()[1], atp8.splitlines()[1])
 
+    def test_queries_written_under_canonical_name(self):
+        seq = clean_cds(10)
+        out_dir = self._run(
+            [
+                "ctg1\tminiprot\tmRNA\t1\t{}\t.\t+\t.\t"
+                "ID=MP1;Target=panel_coiii 1 30;Name=COX3"
+                .format(len(seq)),
+                "ctg1\tminiprot\tCDS\t1\t{}\t.\t+\t0\tParent=MP1"
+                .format(len(seq)),
+            ],
+            {"ctg1": seq},
+        )
+        self.assertTrue((out_dir / "COX3.faa").exists())
+        self.assertFalse((out_dir / "coiii.faa").exists())
+
     def test_minus_strand_reverse_complemented(self):
         seq = clean_cds(5)
         rc = revcomp(seq)

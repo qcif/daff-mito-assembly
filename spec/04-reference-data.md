@@ -140,10 +140,13 @@ section exists to prevent:**
    it is the organelle's **full protein-coding complement**: 13 genes for
    `animal_mt`, ~79 for `plant_pt`, ~40 for `plant_mt`. `MINIPROT_CDS`
    (stage 12) concatenates the origin's files into one query and produces
-   `cds.gff`.
+   `cds.gff`. Panel FASTA headers keep the raw RefSeq gene label
+   (`ND2`, `nad2`, `COIII` and so on); the runtime canonicalises each
+   through the alias table in `assets/organelle_gene_sets.json` before
+   clustering (task 77).
 2. **The barcode selector** (`assets/loci.json`, `params.locus_panel`) —
    which of those genes are *barcodes*. `EXTRACT_BARCODES` (stage 13)
-   picks the `cds.gff` features whose gene symbol appears here.
+   picks the `cds.gff` features whose canonical gene symbol appears here.
 
 The panel is reference data; the selector is versioned config coupled to
 Taxodactyl's accepted-loci set ([principle 9](../CONSTITUTION.md)). They

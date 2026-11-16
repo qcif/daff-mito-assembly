@@ -306,6 +306,64 @@ class ClusterLociTests(unittest.TestCase):
                 self.assertEqual(len(seen), len(comp))
 
 
+class GeneNameTests(unittest.TestCase):
+
+    GENE_SET = {
+        "protein_coding": ["COX3", "CYTB"],
+        "protein_coding_aliases": {
+            "COX3": ["COIII"], "CYTB": ["cob"],
+        },
+    }
+
+    def test_mt_prefix_stripped(self):
+        self.assertEqual(agff.normalise_gene_symbol("MT-CO1"), "CO1")
+
+    def test_fragment_suffix_stripped(self):
+        self.assertEqual(agff.normalise_gene_symbol("atp8_0"), "ATP8")
+        self.assertEqual(agff.normalise_gene_symbol("cox1_1"), "COX1")
+
+    def test_fragment_suffix_does_not_eat_real_trailing_digits(self):
+        self.assertEqual(agff.normalise_gene_symbol("nad4l"), "NAD4L")
+
+    def test_anticodon_stripped(self):
+        self.assertEqual(
+            agff.normalise_gene_symbol("trnF(gaa)"), "TRNF")
+
+    def test_build_alias_index_no_aliases_key(self):
+        index = agff.build_alias_index({"protein_coding": ["COX1"]})
+        self.assertEqual(index, {"COX1": "COX1"})
+
+    def test_canonicalise_uses_alias(self):
+        index = agff.build_alias_index(self.GENE_SET)
+        for raw in ("COX3", "cox3", "COIII", "coiii"):
+            self.assertEqual(agff.canonicalise(raw, index), "COX3")
+        self.assertEqual(agff.canonicalise("cob", index), "CYTB")
+
+    def test_canonicalise_unknown_falls_back_to_normalised(self):
+        index = agff.build_alias_index(self.GENE_SET)
+        self.assertEqual(agff.canonicalise("rpl2", index), "RPL2")
+
+    def test_gene_symbol_prefers_name(self):
+        attrs = {"Name": "COX3", "Target": "NC_1_coiii 1 50"}
+        self.assertEqual(agff.gene_symbol(attrs), "COX3")
+
+    def test_mixed_spellings_cluster_to_one_winner(self):
+        index = agff.build_alias_index(self.GENE_SET)
+        recs = [
+            {"gene": g, "seqid": "c1", "strand": "+",
+             "cds": [(419, end)], "identity": ident}
+            for g, end, ident in (
+                ("cox3", 1197, 0.8), ("COX3", 1197, 0.85),
+                ("coiii", 1200, 0.9), ("COIII", 1200, 0.7),
+            )
+        ]
+        winners = agff.cluster_loci(
+            recs, lambda r: agff.canonicalise(r["gene"], index))
+        self.assertEqual(list(winners), ["COX3"])
+        self.assertEqual(len(winners["COX3"]), 1)
+        self.assertEqual(winners["COX3"][0]["identity"], 0.9)
+
+
 RPL2_GFF = "\n".join([
     "##gff-version 3",
     "p\tminiprot\tmRNA\t109894\t111380\t100\t+\t.\t"
@@ -334,8 +392,8 @@ class BarcodeAnnotationAgreementTests(unittest.TestCase):
 
         gff = Path(tempfile.mkdtemp()) / "cds.gff"
         gff.write_text(RPL2_GFF)
-        c5 = vb.cluster_by_locus(vb.parse_gff(gff))["RPL2"]
-        c8 = asum.cluster_cds_by_gene(asum.parse_cds_gff(gff))
+        c5 = vb.cluster_by_locus(vb.parse_gff(gff), {})["RPL2"]
+        c8 = asum.cluster_cds_by_gene(asum.parse_cds_gff(gff), {})
         c8 = [w for ws in c8.values() for w in ws]
 
         def key(w):
@@ -343,6 +401,33 @@ class BarcodeAnnotationAgreementTests(unittest.TestCase):
 
         self.assertEqual(sorted(map(key, c5)), sorted(map(key, c8)))
         self.assertEqual(sorted(w["mrna_id"] for w in c5), ["MP1", "MP2"])
+
+    def test_mixed_spellings_agree(self):
+        sys.path.insert(0, str(MODULE_PATH.parent))
+        import annotate_summary as asum
+        import validate_barcodes as vb
+
+        gff_text = "\n".join([
+            "##gff-version 3",
+            "p\tminiprot\tmRNA\t1\t300\t100\t+\t.\t"
+            "ID=MP1;Identity=0.8000;Target=A_cox3 1 50",
+            "p\tminiprot\tCDS\t1\t300\t100\t+\t0\tParent=MP1",
+            "p\tminiprot\tmRNA\t1\t303\t100\t+\t.\t"
+            "ID=MP2;Identity=0.9000;Target=B_COIII 1 50",
+            "p\tminiprot\tCDS\t1\t303\t100\t+\t0\tParent=MP2",
+        ]) + "\n"
+        gff = Path(tempfile.mkdtemp()) / "cds.gff"
+        gff.write_text(gff_text)
+        index = agff.build_alias_index({
+            "protein_coding": ["COX3"],
+            "protein_coding_aliases": {"COX3": ["COIII"]},
+        })
+        c5 = vb.cluster_by_locus(vb.parse_gff(gff), index)
+        c8 = asum.cluster_cds_by_gene(asum.parse_cds_gff(gff), index)
+        self.assertEqual(list(c5), ["COX3"])
+        self.assertEqual(list(c8), ["COX3"])
+        self.assertEqual(c5["COX3"][0]["mrna_id"], "MP2")
+        self.assertEqual(c8["COX3"][0]["mrna_id"], "MP2")
 
 
 if __name__ == "__main__":

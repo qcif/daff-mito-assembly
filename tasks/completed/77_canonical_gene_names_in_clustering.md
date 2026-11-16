@@ -3,7 +3,7 @@
 **Phase:** P4b (annotation). Found while closing task
 63_cds_locus_clustering.md.
 
-**Status:** open. **Precondition:** task 63_cds_locus_clustering.md
+**Status:** complete. **Precondition:** task 63_cds_locus_clustering.md
 merged (this task changes its shared `cluster_loci` caller keys).
 **Before** task 78_single_copy_secondary_loci.md, which needs one name
 per gene to decide what a second copy is.
@@ -178,11 +178,77 @@ Run `-profile integration` on all three fixtures before and after.
 
 ## 6. Checklist
 
-- [ ] §2.1 shared canonical key in `annotation_gff.py`; C5 and C8 use it
-- [ ] §2.2 gene sets staged into `EXTRACT_BARCODES`
-- [ ] §2.3 `Name=` written; C10 queries canonical
-- [ ] §2.4 map `alt_genes` checked
-- [ ] §3.1 unit tests; 100 % branch; flake8 clean
-- [ ] §3.2 stub passes
-- [ ] §3.3 integration before/after recorded; assertion added
-- [ ] §4 spec updated
+- [x] §2.1 shared canonical key in `annotation_gff.py`; C5 and C8 use it
+- [x] §2.2 gene sets staged into `EXTRACT_BARCODES`
+- [x] §2.3 `Name=` written; C10 queries canonical
+- [x] §2.4 map `alt_genes` checked
+- [x] §3.1 unit tests; 100 % branch; flake8 clean
+- [x] §3.2 stub passes
+- [x] §3.3 integration before/after recorded; assertion added
+      (offline C5/C8 replay in place of full runs, approved; see Outcomes)
+- [x] §4 spec updated
+
+
+## Outcomes
+
+- **Shared key.** `normalise_gene_symbol`, `build_alias_index` and
+  `canonicalise` now live in `bin/annotation_gff.py`; `annotate_summary`
+  and `validate_barcodes` import them, and `collate.py` imports from
+  `annotation_gff` rather than `annotate_summary`. `cluster_cds_by_gene`
+  and `cluster_by_locus` take the alias index as a required argument.
+- **`loci.json` names** are all in each target's `protein_coding` list,
+  so no stop was needed.
+- **C5 inputs.** `EXTRACT_BARCODES` takes `gene_sets` as a third staged
+  path and passes `--gene-sets`; `--assembly-target` was already there.
+  The stub block touches outputs only, so it is unchanged.
+- **`Name=`.** C8 appends `;Name=<canonical>` to each winning miniprot
+  mRNA line. `gene_symbol` already preferred `Name=`, so no change
+  there. A name with no alias entry gets its normalised (uppercase) form.
+- **Map (§2.4).** `organelle_map.cluster_loci` reads the gene through
+  `gene_symbol`, so it sees the canonical name. No code change.
+- **Verification: offline replay instead of full integration runs
+  (approved by the user).** C5 and C8, old (`main`) and new code, were
+  run on the saved `cds.gff`/`target.fasta` of the existing integration
+  output (bundle `v2026.10_1`, `tests/integration/output/`) in the
+  `neoformit/daff-wf5-scripts:test` image, with the pipeline's own
+  arguments (`--genetic-codes 2,5`/`1`/`11`, `--partial-min-nt 100`,
+  `--min-identity 60`). A first pass used only the selected table and
+  `--partial-min-nt 0`; it was redone. The old-code replay reproduces
+  the published `barcodes.fasta` byte-for-byte on all three fixtures,
+  which validates the harness.
+
+  | Fixture | miniprot features old | new |
+  |---|---|---|
+  | `INT-ANIMAL-01` | 37 | 15 |
+  | `INT-PLANT-01-mt` | 48 | 41 |
+  | `INT-PLANT-01-pt` | 91 | 91 |
+
+  The plant_mt drop is 7, not the 6 the task table implies. The seven
+  merged spellings are `ccmFc`, `ccmFn`, `mat-r`, `rpL16`, `rpL2`,
+  `rpL5` and `orfB`; the last folds into `atp8` through the existing
+  `atp8: [orfB]` alias, so it is a correct merge the table missed.
+  Remaining same-name pairs (animal `ATP8`, `ND2`; plant_mt `nad1`,
+  `rps14`) are at separate loci and belong to task 78.
+- **Barcodes.** Identical for plant_mt and plant_pt. For animal_mt one
+  differs: `ND1_contig_10_8886_9815` becomes `ND1_contig_10_8915_9815`.
+  The old winner was `NC_035311.1_ND1` at identity 0.8173, the new is
+  `NC_063091.1_nad1` at 0.8510 at the same locus: a better-identity hit
+  under another spelling (spec §4.3 panel-competition rule).
+- **`null` scores.** Counted as features whose gene symbol has no
+  `proteins/<target>/<gene>.faa` in the bundle. Old code: 22 / 7 / 0
+  (animal / plant_mt / plant_pt), exactly the published `null` counts,
+  so every published `null` was a spelling miss. New code: 0 / 0 / 0.
+  A genuine blastp no-hit can still give `null`; none is expected here.
+- **Assertion.** `tests/integration/assertions.sh` has a same-`Name=`
+  overlap check over all fixtures with an annotation GFF. Passes on the
+  new outputs; fails on a hand-built overlapping GFF.
+- **Not exercised: MITOS2 cross-check and rescue.** Raw MITOS2 output
+  is not published, so they were not replayed. `agreed` needs any
+  overlap with any same-gene winner, and rescue is blocked by overlap
+  with any winner; the dropped hits sit at near-identical coordinates
+  to the kept winner, so neither outcome should move. The published
+  animal cross-check has 13 agreed, 0 conflicts. The next nightly
+  integration run settles this.
+- **Stub:** passes under `NXF_VER=25.04.0` (CI's version). The default
+  local Nextflow 26.04.6 fails to parse `nextflow.config` line 20,
+  unrelated to this task.

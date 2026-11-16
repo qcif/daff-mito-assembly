@@ -54,7 +54,12 @@ import re
 import sys
 from pathlib import Path
 
-from annotation_gff import cluster_loci
+from annotation_gff import (
+    build_alias_index,
+    canonicalise,
+    cluster_loci,
+    normalise_gene_symbol,
+)
 
 GFF_COLUMNS = [
     "seqid", "source", "type", "start", "end",
@@ -231,11 +236,19 @@ def parse_cds_gff(path: Path) -> list:
     return [rec for rec in mrna.values() if rec["cds"]]
 
 
-def cluster_cds_by_gene(records: list) -> dict:
+def cluster_cds_by_gene(records: list, alias_index: dict) -> dict:
     """One highest-identity winner per gene locus (see
-    ``annotation_gff.cluster_loci``). The same gene at two places
-    stays two features (task 31 §4 point 6)."""
-    return cluster_loci(records, lambda r: r["gene"])
+    ``annotation_gff.cluster_loci``), keyed on the canonical gene
+    symbol. The same gene at two places stays two features. Each
+    winner's mRNA line gains ``Name=<canonical>``; ``Target=`` keeps
+    the raw reference label."""
+    winners_by_gene = cluster_loci(
+        records, lambda r: canonicalise(r["gene"], alias_index))
+    for gene, winners in winners_by_gene.items():
+        for winner in winners:
+            winner["mrna_line"] = (
+                winner["mrna_line"].rstrip(";") + f";Name={gene}")
+    return winners_by_gene
 
 
 # ── MITOS2 result.gff parsing ───────────────────────────────────────
@@ -376,38 +389,6 @@ def non_cds_completeness(non_cds: list, gene_set) -> dict:
 
 # ── gene-name normalisation + completeness ──────────────────────────
 
-ANTICODON_RE = re.compile(r"\(.*?\)")
-FRAGMENT_SUFFIX_RE = re.compile(r"_\d+$")
-
-
-def normalise_gene_symbol(raw: str) -> str:
-    """Fold a gene symbol for cross-source comparison: uppercase,
-    strip a MITOS2 anticodon parenthetical (``trnF(gaa)`` ->
-    ``TRNF``), strip a MITOS2 fragment-index suffix (``atp8_0`` ->
-    ``ATP8`` — task 39 §2.1; anchored to a trailing ``_<digits>`` so
-    it never touches a real trailing digit like ``nad4l``'s, which
-    has no underscore before it), strip an ``MT-`` locus prefix, drop
-    spaces/dashes/underscores. The raw name in GFF attributes is left
-    untouched — only comparison uses this folded form (task 31 §4
-    point 4)."""
-    s = ANTICODON_RE.sub("", raw)
-    s = FRAGMENT_SUFFIX_RE.sub("", s).upper()
-    if s.startswith("MT-"):
-        s = s[3:]
-    return re.sub(r"[\s_-]", "", s)
-
-
-def build_alias_index(gene_set: dict) -> dict:
-    """normalised alias -> canonical protein_coding gene name."""
-    index = {}
-    aliases = gene_set.get("protein_coding_aliases", {})
-    for canonical in gene_set["protein_coding"]:
-        index[normalise_gene_symbol(canonical)] = canonical
-        for alias in aliases.get(canonical, []):
-            index[normalise_gene_symbol(alias)] = canonical
-    return index
-
-
 def protein_coding_completeness(
     winners_by_gene: dict, gene_set: dict, rescued_genes=(),
 ):
@@ -433,14 +414,6 @@ def overlaps(a: dict, b: dict) -> bool:
         and a["start"] <= b["end"]
         and b["start"] <= a["end"]
     )
-
-
-def canonicalise(raw: str, alias_index: dict) -> str:
-    """Fold `raw` to its gene-sets canonical symbol where a mapping
-    exists (so e.g. MITOS2's ``cob`` and miniprot's ``CYTB`` compare
-    equal), else fall back to the plain normalised form."""
-    normalised = normalise_gene_symbol(raw)
-    return alias_index.get(normalised, normalised)
 
 
 def cds_crosscheck(
@@ -753,8 +726,9 @@ def run(
         out_summary.write_text(json.dumps(summary, indent=2) + "\n")
         return
 
+    alias_index = build_alias_index(gene_set) if gene_set else {}
     records = parse_cds_gff(cds_gff)
-    winners_by_gene = cluster_cds_by_gene(records)
+    winners_by_gene = cluster_cds_by_gene(records, alias_index)
     n_cds = sum(len(w) for w in winners_by_gene.values())
 
     non_cds = []
@@ -812,8 +786,6 @@ def run(
     else:
         status = STATUS_OK
         reason = None
-
-    alias_index = build_alias_index(gene_set) if gene_set else {}
 
     crosscheck, rescued, cds_rescued = None, [], None
     if non_cds_source == NON_CDS_MITOS2:

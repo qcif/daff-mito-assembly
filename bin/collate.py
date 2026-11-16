@@ -31,7 +31,7 @@ from pathlib import Path
 # `report/` is a package staged the same way (task 43a §5.1 — verified
 # with a standalone Nextflow repro that a bin/ subpackage imports
 # cleanly from a sibling script).
-from annotate_summary import build_alias_index, canonicalise
+from annotation_gff import build_alias_index, canonicalise
 from report.report import render as render_report
 
 # NanoStats.txt fields consumed for the read_qc block (task 43a §4.1).
