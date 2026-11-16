@@ -357,7 +357,7 @@ user before uploading.**
 - [x] §7.2 agreed rule implemented
 - [x] §7.3 victims fix; (accession, translation) exclusion; `NC_007886.1` verified
 - [x] §7.5 unit tests; flake8 clean
-- [ ] §7.4 bundle built, checksummed, versions bumped; upload confirmed and verified
+- [x] §7.4 bundle built, checksummed, versions bumped; upload confirmed and verified
 - [x] §7.5 integration recorded; `rpl32` single-copy asserted
 - [x] spec/04-reference-data.md §4.3 label-check bullet updated; todo section removed
 
@@ -619,3 +619,12 @@ Both runs exited 0, and `tests/integration/assertions.sh` passes on the
   copy. Every other feature differs only in its renumbered mRNA ID.
 
 The stub run (`-profile stub -stub-run`) passes.
+
+### Upload (`v2026.11`)
+
+2026-11-17: the user confirmed. `refdata-wf5/v2026.11/refs.tar.gz` was
+uploaded, and `publish_refs_extracted.sh v2026.11` published the
+extracted bundle; its listing is complete against the manifest. Running
+`bash scripts/fetch_refs.sh v2026.11` in a clean `git archive` checkout
+passed the SHA256 and manifest completeness checks. The fetched bundle
+is identical to the local build (`diff -r`).
