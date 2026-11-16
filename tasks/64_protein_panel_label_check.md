@@ -3,7 +3,8 @@
 **Phase:** P4b (plant annotation arms). The panel check applies to all
 three origins. Rolled out of task 32_research_plastid_noncds.md §7.5.
 
-**Status:** open. **No preconditions.** Independent of task
+**Status:** reopened 2026-11-16 for the §7 follow-up; §1–§6 done
+(bundle `v2026.10_1`). **No preconditions.** Independent of task
 63_cds_locus_clustering.md and task 65_plastid_noncds_barrnap.md.
 Should land before task 66_plastid_map_structure.md, whose visual
 check would otherwise draw the phantom genes described below.
@@ -244,7 +245,121 @@ passes.
 - [x] §3.3 before/after recorded; no barcode lost or degraded;
       `single_copy_genes` asserted
 - [x] §4 spec updated
-- [ ] Outcomes section written
+- [x] Outcomes section written
+
+## 7. Follow-up: records that match nothing, and the task 64 todo items
+
+Added 2026-11-16, after task 63 surveyed duplicate genes across the
+fixtures.
+
+### 7.1 Problem: a "no hits" record is not always a divergent gene
+
+§2.1 keeps a representative that has no BLAST hit to any other
+representative, own gene or otherwise ("divergent but plausible"). One
+such record still puts phantom genes into `INT-PLANT-01-pt` on
+`v2026.10_1`:
+
+- **`NC_064985.1_rpl32`** (*Tillandsia cyanea*), 62 aa,
+  `MKSFQRFSLTLSVSTNNSKYLDFFRTGPSQIAMIRSTSFYTTLFRKPKDSIVWICKIQDFQS`.
+  Every other `rpl32` in the panel starts `MAVPKKR…`, and this record
+  has no similarity to them. A `blastp` against the whole `plant_pt`
+  panel (`-evalue 1e-3`) hits only itself, so the label check counted
+  it in `no_hits` and kept it.
+- Miniprot aligns it at **identity 0.97** to both inverted-repeat
+  copies: + 97,798–97,972 and − 143,298–143,472 (a secondary
+  alignment, `Rank=2`). That is inside the region the `rps12` hit
+  covers (97,376–98,196) and next to `rps7`, where no `rpl32` exists.
+  It is most likely a translation of non-coding or out-of-frame
+  sequence that the source record annotated as `rpl32`.
+- The real `rpl32` is a single SSC copy at − 126,608–126,759, identity
+  **0.92: lower than the phantoms.** No identity rule could remove the
+  phantoms without removing the real gene first. Only the panel can
+  fix this.
+- The fixture therefore shows three `rpl32` features. Task 64 already
+  took this from five to three by removing `NC_040106.1` (really
+  `rpl23`).
+
+The `no_hits` counts on `v2026.10_1` are `plant_pt` 4, `plant_mt` 5,
+`animal_mt` 100. They are counted but not listed, so nobody can review
+them today.
+
+### 7.2 Rule change
+
+1. **List, don't just count.** Record every no-hit representative in
+   the `label_check` provenance block with origin, gene, accession,
+   length and the gene's median length.
+2. **Review before choosing a rule.** Before changing what gets
+   flagged, put the full no-hit list in Outcomes, with a one-line
+   sanity check per record (length against the median, N-terminus
+   against the gene's usual start), and **stop and report to the user.**
+   `animal_mt`'s 100 are expected to be mostly real, fast-evolving
+   short genes (`ATP8`, `ND6`, `ND4L`), and a blanket rule would
+   remove them.
+3. **Starting proposal**, to confirm or replace after review: flag a
+   representative with **no own-gene hit** when the other
+   representatives of its gene *do* hit each other. Then the gene is
+   detectable by BLAST in this origin, so a record that matches none of
+   its peers is evidence against its label. A gene whose peers also
+   fail to hit each other (too short or too divergent) is left alone.
+   The §3.2 stop rule still applies: more than ~2 % of an origin's
+   representatives flagged means the rule is wrong, not RefSeq.
+
+### 7.3 Items carried from tasks/todo.md ("From task 64")
+
+- **Victims.** §2.1 flags every record whose best hit is another gene
+  in a single pass. A real gene (true `petA`) is flagged when a
+  mislabelled peer (a `petA` labelled `cemA`) scores higher against it
+  than its own peers do. Flag only the worst offender per mutual-best
+  pair (lowest own-gene score first), re-check, and repeat, so victims
+  survive. Four of `v2026.10_1`'s nine `plant_pt` exclusions were
+  victims.
+- **Exclude by (accession, translation), not by accession.** One RefSeq
+  accession can carry a correct and a mislabelled record for the same
+  gene (`NC_034951.1`: `ycf3` 169 aa beside the 198 aa `clpP`).
+  Excluding the accession removes the correct one too.
+- **Verify `NC_007886.1` `mttB`**, flagged as `atp8`-like in
+  `plant_mt` but never independently checked.
+
+### 7.4 Bundle
+
+A new `proteins/` build and bundle, named per refs/VERSIONING.md (the
+next free name after `v2026.10_1`), following §2.4. **Confirm with the
+user before uploading.**
+
+### 7.5 Tests
+
+- Unit (`scripts/tests/test_build_proteins.py`):
+  - No-hit records are listed with the §7.2 fields.
+  - The §7.2 rule, as agreed: no own-gene hit and peers that hit each
+    other gives a flag; peers with no mutual hits gives no flag.
+  - Victims: in a mislabelled/real mutual-best pair only the
+    mislabelled record is flagged, and the real one survives the
+    re-check.
+  - Exclusion by (accession, translation): the correct sibling record
+    stays selectable.
+- Integration (`v2026.10_1` against the new bundle):
+  - Barcodes unchanged on all three fixtures (spec §4.3).
+  - `INT-PLANT-01-pt`: `rpl32` 3 → 1, the SSC copy at 126,608–126,759.
+  - Add `rpl32` to `single_copy_genes` in
+    `tests/integration/expected/plant_pt/annotation_bounds.json`. In
+    this plastome it is an SSC gene, between the two IRs, so this is
+    biology.
+  - The task 64 victims (`NC_020019.1`, `NC_022264.1`, `NC_061388.1`,
+    `NC_029371.1`) are back in the candidate pool. Record whether
+    they are re-selected.
+- Remove the "From task 64" section from tasks/todo.md once these are
+  done.
+
+### 7.6 Checklist
+
+- [ ] §7.2 no-hit records listed in provenance
+- [ ] §7.2 no-hit review in Outcomes; rule agreed with user
+- [ ] §7.2 agreed rule implemented
+- [ ] §7.3 victims fix; (accession, translation) exclusion; `NC_007886.1` verified
+- [ ] §7.5 unit tests; flake8 clean
+- [ ] §7.4 bundle built, checksummed, versions bumped; upload confirmed and verified
+- [ ] §7.5 integration recorded; `rpl32` single-copy asserted
+- [ ] spec/04-reference-data.md §4.3 label-check bullet updated; todo section removed
 
 ## Outcomes
 
