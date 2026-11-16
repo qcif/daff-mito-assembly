@@ -67,14 +67,19 @@ Usage:
                 -outfmt "6 qseqid sseqid bitscore" -evalue 1e-3 \
                 -max_target_seqs 500 > sel/<origin>.hits.tsv
         build_proteins.py label_check --selection sel/ \
-            --exclusions exclusions.json --pass-number <pass>
+            --exclusions exclusions.json --pass-number <pass> \
+            --flag-no-hits plant_pt
             # exit 0 = clean, exit 2 = flagged (re-run), exit 1 = cap hit
+
+    Exclusions are keyed on (accession, translation), so a correct
+    record from the same accession and gene stays selectable.
       build_proteins.py full ... --exclude exclusions.json   # final write
 
     scripts/refdata/build_proteins_checked.sh runs this loop.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import statistics
@@ -103,9 +108,14 @@ DEFAULT_MAX_LABEL_PASSES = 3
 EXIT_FLAGGED = 2
 SELECTION_FILE = "selection.json"
 LABEL_CHECK_METHOD = (
-    "all-vs-all blastp 2.17.0 within origin; flag if best other-gene "
-    "bitscore > best own-gene bitscore"
+    "all-vs-all blastp 2.17.0 within origin; suspect if best other-gene "
+    "bitscore > best own-gene bitscore, or (flag_no_hits origins) no hits "
+    "at all while >=2 other representatives of the gene hit each other; "
+    "per round flag only the lowest own-gene scorer of each group linked "
+    "by best other-gene hits, then rescore"
 )
+REASON_OTHER_GENE = "other_gene"
+REASON_NO_HIT = "no_hit"
 
 
 def parse_args():
@@ -146,8 +156,9 @@ def parse_args():
     full.add_argument(
         "--exclude", default="",
         metavar="EXCLUSIONS_JSON",
-        help="label_check exclusions file: flagged accessions are removed "
-             "from their gene's candidate pool before selection")
+        help="label_check exclusions file: flagged (accession, translation) "
+             "records are removed from their gene's candidate pool before "
+             "selection")
     full.add_argument(
         "--emit-selection", default="", metavar="DIR",
         help="write the selection (selection.json + <origin>.faa for "
@@ -163,6 +174,10 @@ def parse_args():
     lc.add_argument("--pass-number", type=int, required=True)
     lc.add_argument("--max-passes", type=int,
                     default=DEFAULT_MAX_LABEL_PASSES)
+    lc.add_argument(
+        "--flag-no-hits", action="append", default=[], metavar="ORIGIN",
+        help="repeatable: also flag representatives with no hits at all "
+             "when their gene's other representatives hit each other")
 
     return p.parse_args()
 
@@ -696,21 +711,26 @@ def load_exclusions(path: str) -> dict:
     return json.loads(Path(path).read_text())
 
 
-def excluded_accessions(exclusions: dict, origin: str) -> dict:
-    """{gene: {accession, ...}} flagged for `origin`."""
+def translation_md5(translation: str) -> str:
+    """Stable key for one CDS translation."""
+    return hashlib.md5(translation.encode()).hexdigest()
+
+
+def excluded_records(exclusions: dict, origin: str) -> dict:
+    """{gene: {(accession, translation_md5), ...}} flagged for `origin`."""
     out = defaultdict(set)
     for entry in exclusions.get(origin, {}).get("excluded", []):
-        out[entry["labelled_gene"]].add(entry["accession"])
+        out[entry["labelled_gene"]].add(
+            (entry["accession"], entry["translation_md5"]))
     return out
 
 
-def score_hits(lines, gene_of: dict) -> dict:
+def parse_hits(lines, gene_of: dict) -> dict:
     """
-    Reduce `qseqid sseqid bitscore` hit lines to, per query, the best
-    own-gene score and the best other-gene (score, gene). Self-hits
-    and hits to ids outside `gene_of` are ignored.
+    {query: {subject: best bitscore}} from `qseqid sseqid bitscore` hit
+    lines. Self-hits and hits to ids outside `gene_of` are ignored.
     """
-    best = {}
+    hits = defaultdict(dict)
     for line in lines:
         fields = line.rstrip("\n").split("\t")
         if len(fields) < 3:
@@ -718,81 +738,161 @@ def score_hits(lines, gene_of: dict) -> dict:
         q, s_id, bits = fields[0], fields[1], float(fields[2])
         if q == s_id or q not in gene_of or s_id not in gene_of:
             continue
-        entry = best.setdefault(q, {"own": None, "other": None})
-        if gene_of[s_id] == gene_of[q]:
-            if entry["own"] is None or bits > entry["own"]:
-                entry["own"] = bits
-        else:
-            other = entry["other"]
-            # Highest score wins; gene name breaks exact ties.
+        if bits > hits[q].get(s_id, float("-inf")):
+            hits[q][s_id] = bits
+    return hits
+
+
+def best_scores(hits: dict, gene_of: dict, active: set) -> dict:
+    """
+    Per active query: the best own-gene score and the best other-gene
+    `(score, gene, subject)`, counting only hits to active subjects.
+    """
+    best = {}
+    for q in active:
+        own = None
+        other = None
+        for s_id, bits in hits.get(q, {}).items():
+            if s_id not in active:
+                continue
+            if gene_of[s_id] == gene_of[q]:
+                if own is None or bits > own:
+                    own = bits
+                continue
+            # Highest score wins; gene name, then subject, breaks ties.
+            key = (bits, gene_of[s_id], s_id)
             if (
                 other is None or bits > other[0]
-                or (bits == other[0] and gene_of[s_id] < other[1])
+                or (bits == other[0] and key[1:] < other[1:])
             ):
-                entry["other"] = (bits, gene_of[s_id])
+                other = key
+        best[q] = {"own": own, "other": other}
     return best
 
 
-def read_faa_lengths(path) -> dict:
-    """{sequence id: residue count} for a FASTA file."""
-    lengths = {}
-    current = None
-    for line in Path(path).read_text().splitlines():
-        if line.startswith(">"):
-            current = line[1:].split()[0]
-            lengths[current] = 0
-        elif current is not None:
-            lengths[current] += len(line.strip())
-    return lengths
+def _is_suspect(rid: str, best: dict, gene_detectable: set,
+                flag_no_hits: bool) -> str | None:
+    """The reason `rid` should be flagged, or None."""
+    own, other = best[rid]["own"], best[rid]["other"]
+    if other is not None and (own is None or other[0] > own):
+        return REASON_OTHER_GENE
+    if (
+        flag_no_hits and own is None and other is None
+        and rid in gene_detectable
+    ):
+        return REASON_NO_HIT
+    return None
 
 
-def describe_no_hits(no_hit_ids: list, gene_of: dict, id_accession: dict,
-                     lengths: dict) -> list:
+def _detectable(best: dict, gene_of: dict) -> set:
+    """
+    Ids whose gene has at least two *other* representatives with an
+    own-gene hit, i.e. the gene is detectable by BLAST in this origin.
+    """
+    hitting = defaultdict(set)
+    for rid, entry in best.items():
+        if entry["own"] is not None:
+            hitting[gene_of[rid]].add(rid)
+    return {
+        rid for rid in best
+        if len(hitting[gene_of[rid]] - {rid}) >= 2
+    }
+
+
+def _worst_per_group(suspects: dict, best: dict) -> list:
+    """
+    Link each suspect to the suspect its best other-gene hit points at;
+    return the one with the lowest own-gene score from each linked
+    group. A record flagged only because a mislabelled peer outscores
+    its own gene is then kept once that peer is gone.
+    """
+    parent = {rid: rid for rid in suspects}
+
+    def root(rid):
+        while parent[rid] != rid:
+            parent[rid] = parent[parent[rid]]
+            rid = parent[rid]
+        return rid
+
+    for rid in sorted(suspects):
+        other = best[rid]["other"]
+        if other is not None and other[2] in suspects:
+            a, b = root(rid), root(other[2])
+            if a != b:
+                parent[max(a, b)] = min(a, b)
+
+    worst = {}
+    for rid in sorted(suspects):
+        own = best[rid]["own"]
+        key = (float("-inf") if own is None else own, rid)
+        group = root(rid)
+        if group not in worst or key < worst[group][0]:
+            worst[group] = (key, rid)
+    return sorted(rid for _, rid in worst.values())
+
+
+def flag_mislabelled(gene_of: dict, id_accession: dict, lines,
+                     flag_no_hits: bool = False) -> tuple:
+    """
+    Return `(flagged, no_hit_ids)`.
+
+    A representative is suspect when its best other-gene bitscore is
+    strictly greater than its best own-gene bitscore, or it has an
+    other-gene hit and no own-gene hit. With `flag_no_hits`, one with
+    no hits at all is also suspect when its gene is detectable (see
+    `_detectable`). Only the worst suspect of each linked group is
+    flagged per round; the rest are rescored without it, until a round
+    finds no suspects. Unflagged records with no hits are returned in
+    `no_hit_ids`.
+    """
+    hits = parse_hits(lines, gene_of)
+    active = set(gene_of)
+    flagged = []
+    while True:
+        best = best_scores(hits, gene_of, active)
+        detectable = _detectable(best, gene_of)
+        suspects = {}
+        for rid in sorted(active):
+            reason = _is_suspect(rid, best, detectable, flag_no_hits)
+            if reason is not None:
+                suspects[rid] = reason
+        if not suspects:
+            break
+        for rid in _worst_per_group(suspects, best):
+            own, other = best[rid]["own"], best[rid]["other"]
+            flagged.append({
+                "id": rid,
+                "accession": id_accession[rid],
+                "labelled_gene": gene_of[rid],
+                "reason": suspects[rid],
+                "best_other_gene": other[1] if other else None,
+                "own_bitscore": own,
+                "other_bitscore": other[0] if other else None,
+            })
+            active.discard(rid)
+    no_hit_ids = sorted(
+        rid for rid in active
+        if best[rid]["own"] is None and best[rid]["other"] is None)
+    return flagged, no_hit_ids
+
+
+def describe_no_hits(no_hit_ids: list, gene_of: dict, rep_of: dict) -> list:
     """
     Provenance entries for representatives with no BLAST hit at all:
     accession, gene, length and the gene's median length.
     """
     by_gene = defaultdict(list)
     for rid, gene in gene_of.items():
-        by_gene[gene].append(lengths[rid])
+        by_gene[gene].append(rep_of[rid]["length"])
     return [
         {
-            "accession": id_accession[rid],
+            "accession": rep_of[rid]["accession"],
             "gene": gene_of[rid],
-            "length": lengths[rid],
+            "length": rep_of[rid]["length"],
             "gene_median_length": statistics.median(by_gene[gene_of[rid]]),
         }
         for rid in sorted(no_hit_ids)
     ]
-
-
-def flag_mislabelled(gene_of: dict, id_accession: dict, lines) -> tuple:
-    """
-    Return `(flagged, no_hit_ids)`. A representative is flagged when its
-    best other-gene bitscore is strictly greater than its best own-gene
-    bitscore, or it has an other-gene hit and no own-gene hit. One with
-    no hits at all is counted, not flagged.
-    """
-    best = score_hits(lines, gene_of)
-    flagged = []
-    no_hits = []
-    for rid in sorted(gene_of):
-        entry = best.get(rid)
-        if entry is None or (entry["own"] is None and entry["other"] is None):
-            no_hits.append(rid)
-            continue
-        own, other = entry["own"], entry["other"]
-        if other is None:
-            continue
-        if own is None or other[0] > own:
-            flagged.append({
-                "accession": id_accession[rid],
-                "labelled_gene": gene_of[rid],
-                "best_other_gene": other[1],
-                "own_bitscore": own,
-                "other_bitscore": other[0],
-            })
-    return flagged, no_hits
 
 
 def main_label_check(args):
@@ -801,39 +901,45 @@ def main_label_check(args):
     sel_dir = Path(args.selection)
     selection = json.loads((sel_dir / SELECTION_FILE).read_text())
     exclusions = load_exclusions(args.exclusions)
+    no_hit_origins = set(args.flag_no_hits)
     total_flagged = 0
 
     for origin in sorted(selection):
         gene_of = {}
-        id_accession = {}
+        rep_of = {}
         for gene, reps in selection[origin].items():
             for rep in reps:
                 gene_of[rep["id"]] = gene
-                id_accession[rep["id"]] = rep["accession"]
+                rep_of[rep["id"]] = rep
+        id_accession = {rid: rep["accession"] for rid, rep in rep_of.items()}
+        flag_no_hits = origin in no_hit_origins
         with open(sel_dir / f"{origin}.hits.tsv") as fh:
-            flagged, no_hit_ids = flag_mislabelled(gene_of, id_accession, fh)
-        no_hits = describe_no_hits(
-            no_hit_ids, gene_of, id_accession,
-            read_faa_lengths(sel_dir / f"{origin}.faa"))
+            flagged, no_hit_ids = flag_mislabelled(
+                gene_of, id_accession, fh, flag_no_hits)
+        for f in flagged:
+            rep = rep_of[f.pop("id")]
+            f["translation_md5"] = rep["translation_md5"]
+            f["length"] = rep["length"]
 
         block = exclusions.setdefault(
             origin, {"iterations": None, "excluded": [], "no_hits": []})
+        block["flag_no_hits"] = flag_no_hits
         block["excluded"].extend(flagged)
-        block["excluded"].sort(
-            key=lambda e: (e["labelled_gene"], e["accession"]))
-        block["no_hits"] = no_hits
+        block["excluded"].sort(key=lambda e: (
+            e["labelled_gene"], e["accession"], e["translation_md5"]))
+        block["no_hits"] = describe_no_hits(no_hit_ids, gene_of, rep_of)
         if not flagged and block["iterations"] is None:
             block["iterations"] = args.pass_number
         total_flagged += len(flagged)
         print(
             f"[label_check] pass {args.pass_number} {origin}: "
-            f"{len(flagged)} flagged, {len(no_hits)} with no hits",
+            f"{len(flagged)} flagged, {len(block['no_hits'])} with no hits",
             file=sys.stderr,
         )
         for f in flagged:
             print(
-                f"  {f['accession']} {f['labelled_gene']} -> "
-                f"{f['best_other_gene']} (own={f['own_bitscore']}, "
+                f"  {f['accession']} {f['labelled_gene']} ({f['reason']}) "
+                f"-> {f['best_other_gene']} (own={f['own_bitscore']}, "
                 f"other={f['other_bitscore']})",
                 file=sys.stderr,
             )
@@ -906,7 +1012,7 @@ def main_full(args):
                 if canonical is not None:
                     by_canonical[canonical].append(rec)
 
-        excluded = excluded_accessions(exclusions, origin)
+        excluded = excluded_records(exclusions, origin)
         dropped = []
         origin_genes = {}
         origin_selection = {}
@@ -919,7 +1025,8 @@ def main_full(args):
             all_candidates = by_canonical.get(gene, [])
             candidates = [
                 rec for rec in all_candidates
-                if rec["accession"] not in excluded.get(gene, ())
+                if (rec["accession"], translation_md5(rec["translation"]))
+                not in excluded.get(gene, ())
             ]
             reps, stratum_stats = select_representatives(
                 candidates, origin_strata, args.min_per_locus)
@@ -944,7 +1051,9 @@ def main_full(args):
                 continue
             origin_selection[gene] = [
                 {"id": f"{r['accession']}_{r['gene']}",
-                 "accession": r["accession"]}
+                 "accession": r["accession"],
+                 "translation_md5": translation_md5(r["translation"]),
+                 "length": len(r["translation"])}
                 for r in reps
             ]
             if emit_dir is None:
@@ -978,6 +1087,7 @@ def main_full(args):
                 "method": LABEL_CHECK_METHOD,
                 "iterations": block.get("iterations"),
                 "excluded": block.get("excluded", []),
+                "flag_no_hits": block.get("flag_no_hits", False),
                 "no_hits": block.get("no_hits", []),
                 "dropped_genes": dropped,
             }

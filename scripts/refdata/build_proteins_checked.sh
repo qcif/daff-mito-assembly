@@ -21,6 +21,9 @@ MAX_PASSES=3
 BLAST_EVALUE="1e-3"
 BLAST_MAX_TARGETS=500
 BLAST_THREADS=8
+# Origins where a representative with no hits at all is flagged when the
+# rest of its gene hit each other.
+NO_HIT_ORIGINS=(plant_pt)
 
 WORK=""
 while [[ $# -gt 0 ]]; do
@@ -63,7 +66,8 @@ for pass in $(seq 1 "$MAX_PASSES"); do
     status=0
     python3 "${SCRIPT_DIR}/build_proteins.py" label_check \
         --selection "$SEL" --exclusions "$EXCLUSIONS" \
-        --pass-number "$pass" --max-passes "$MAX_PASSES" || status=$?
+        --pass-number "$pass" --max-passes "$MAX_PASSES" \
+        "${NO_HIT_ORIGINS[@]/#/--flag-no-hits=}" || status=$?
     [[ $status -eq 0 ]] && break
     [[ $status -eq 2 ]] || exit "$status"
 done
