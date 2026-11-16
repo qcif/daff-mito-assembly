@@ -22,7 +22,8 @@
   "_comment_ir_pair_genes": "Set by task 63. Protein-coding genes inside the plastid inverted repeat: each must appear at least twice among the published mRNA features. Biology, not fixture-tuned. One copy means locus clustering has merged the two IR copies.",
   "single_copy_genes": [
     "ycf3",
-    "cemA"
+    "cemA",
+    "rpl32"
   ],
-  "_comment_single_copy": "Set by task 64. Single-copy LSC genes in land-plant plastomes (biology, not fixture-tuned): exactly one mRNA feature each. Two means a mislabelled RefSeq panel entry is calling a phantom gene."
+  "_comment_single_copy": "Set by task 64. Single-copy genes in land-plant plastomes (biology, not fixture-tuned): ycf3 and cemA in the LSC, rpl32 in the SSC. Exactly one mRNA feature each. Two means a mislabelled RefSeq panel entry is calling a phantom gene."
 }
