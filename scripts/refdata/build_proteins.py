@@ -77,6 +77,7 @@ Usage:
 import argparse
 import json
 import re
+import statistics
 import sys
 import time
 import urllib.error
@@ -732,20 +733,53 @@ def score_hits(lines, gene_of: dict) -> dict:
     return best
 
 
+def read_faa_lengths(path) -> dict:
+    """{sequence id: residue count} for a FASTA file."""
+    lengths = {}
+    current = None
+    for line in Path(path).read_text().splitlines():
+        if line.startswith(">"):
+            current = line[1:].split()[0]
+            lengths[current] = 0
+        elif current is not None:
+            lengths[current] += len(line.strip())
+    return lengths
+
+
+def describe_no_hits(no_hit_ids: list, gene_of: dict, id_accession: dict,
+                     lengths: dict) -> list:
+    """
+    Provenance entries for representatives with no BLAST hit at all:
+    accession, gene, length and the gene's median length.
+    """
+    by_gene = defaultdict(list)
+    for rid, gene in gene_of.items():
+        by_gene[gene].append(lengths[rid])
+    return [
+        {
+            "accession": id_accession[rid],
+            "gene": gene_of[rid],
+            "length": lengths[rid],
+            "gene_median_length": statistics.median(by_gene[gene_of[rid]]),
+        }
+        for rid in sorted(no_hit_ids)
+    ]
+
+
 def flag_mislabelled(gene_of: dict, id_accession: dict, lines) -> tuple:
     """
-    Return `(flagged, no_hits)`. A representative is flagged when its
+    Return `(flagged, no_hit_ids)`. A representative is flagged when its
     best other-gene bitscore is strictly greater than its best own-gene
     bitscore, or it has an other-gene hit and no own-gene hit. One with
     no hits at all is counted, not flagged.
     """
     best = score_hits(lines, gene_of)
     flagged = []
-    no_hits = 0
+    no_hits = []
     for rid in sorted(gene_of):
         entry = best.get(rid)
         if entry is None or (entry["own"] is None and entry["other"] is None):
-            no_hits += 1
+            no_hits.append(rid)
             continue
         own, other = entry["own"], entry["other"]
         if other is None:
@@ -777,10 +811,13 @@ def main_label_check(args):
                 gene_of[rep["id"]] = gene
                 id_accession[rep["id"]] = rep["accession"]
         with open(sel_dir / f"{origin}.hits.tsv") as fh:
-            flagged, no_hits = flag_mislabelled(gene_of, id_accession, fh)
+            flagged, no_hit_ids = flag_mislabelled(gene_of, id_accession, fh)
+        no_hits = describe_no_hits(
+            no_hit_ids, gene_of, id_accession,
+            read_faa_lengths(sel_dir / f"{origin}.faa"))
 
         block = exclusions.setdefault(
-            origin, {"iterations": None, "excluded": [], "no_hits": 0})
+            origin, {"iterations": None, "excluded": [], "no_hits": []})
         block["excluded"].extend(flagged)
         block["excluded"].sort(
             key=lambda e: (e["labelled_gene"], e["accession"]))
@@ -790,7 +827,7 @@ def main_label_check(args):
         total_flagged += len(flagged)
         print(
             f"[label_check] pass {args.pass_number} {origin}: "
-            f"{len(flagged)} flagged, {no_hits} with no hits",
+            f"{len(flagged)} flagged, {len(no_hits)} with no hits",
             file=sys.stderr,
         )
         for f in flagged:
@@ -941,7 +978,7 @@ def main_full(args):
                 "method": LABEL_CHECK_METHOD,
                 "iterations": block.get("iterations"),
                 "excluded": block.get("excluded", []),
-                "no_hits": block.get("no_hits", 0),
+                "no_hits": block.get("no_hits", []),
                 "dropped_genes": dropped,
             }
 

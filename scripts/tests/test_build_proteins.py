@@ -406,7 +406,7 @@ class TestFlagMislabelled(unittest.TestCase):
             "own_bitscore": 41.2, "other_bitscore": 389.0,
         }])
         # A1, A2, B1, B2 have no hits at all.
-        self.assertEqual(no_hits, 4)
+        self.assertEqual(len(no_hits), 4)
 
     def test_equal_scores_not_flagged(self):
         flagged, _ = self._flag([
@@ -423,12 +423,23 @@ class TestFlagMislabelled(unittest.TestCase):
     def test_no_hits_counted_not_flagged(self):
         flagged, no_hits = self._flag([])
         self.assertEqual(flagged, [])
-        self.assertEqual(no_hits, 5)
+        self.assertEqual(len(no_hits), 5)
+
+    def test_no_hits_described_with_length_and_median(self):
+        _, no_hit_ids = self._flag([])
+        lengths = {rid: 100 for rid in self.gene_of}
+        lengths["A3_ycf3"] = 40
+        out = bp.describe_no_hits(
+            no_hit_ids, self.gene_of, self.id_acc, lengths)
+        a3 = [e for e in out if e["accession"] == "A3"][0]
+        self.assertEqual(a3, {
+            "accession": "A3", "gene": "ycf3", "length": 40,
+            "gene_median_length": 100})
 
     def test_self_hits_ignored(self):
         flagged, no_hits = self._flag([("A1_ycf3", "A1_ycf3", 999.0)])
         self.assertEqual(flagged, [])
-        self.assertEqual(no_hits, 5)
+        self.assertEqual(len(no_hits), 5)
 
     def test_multiple_hsps_take_max_and_input_order_irrelevant(self):
         rows = [
@@ -549,7 +560,7 @@ class TestPipeline(unittest.TestCase):
 
     def test_gene_pushed_below_minimum_is_dropped_and_recorded(self):
         (self.tmp / "ex.json").write_text(json.dumps({"plant_pt": {
-            "iterations": 1, "no_hits": 0, "excluded": [{
+            "iterations": 1, "no_hits": [], "excluded": [{
                 "accession": "rbcL0", "labelled_gene": "rbcL",
                 "best_other_gene": "clpP",
                 "own_bitscore": 1.0, "other_bitscore": 2.0}]}}))

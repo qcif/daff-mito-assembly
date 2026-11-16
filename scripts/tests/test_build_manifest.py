@@ -17,7 +17,7 @@ bm = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(bm)
 
 LABEL_CHECK = {"plant_pt": {
-    "method": "m", "iterations": 2, "no_hits": 3, "dropped_genes": [],
+    "method": "m", "iterations": 2, "no_hits": [], "dropped_genes": [],
     "excluded": [{
         "accession": "NC_034951.1", "labelled_gene": "ycf3",
         "best_other_gene": "clpP",
