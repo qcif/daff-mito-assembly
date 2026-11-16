@@ -352,14 +352,14 @@ user before uploading.**
 
 ### 7.6 Checklist
 
-- [ ] §7.2 no-hit records listed in provenance
-- [ ] §7.2 no-hit review in Outcomes; rule agreed with user
-- [ ] §7.2 agreed rule implemented
-- [ ] §7.3 victims fix; (accession, translation) exclusion; `NC_007886.1` verified
-- [ ] §7.5 unit tests; flake8 clean
+- [x] §7.2 no-hit records listed in provenance
+- [x] §7.2 no-hit review in Outcomes; rule agreed with user
+- [x] §7.2 agreed rule implemented
+- [x] §7.3 victims fix; (accession, translation) exclusion; `NC_007886.1` verified
+- [x] §7.5 unit tests; flake8 clean
 - [ ] §7.4 bundle built, checksummed, versions bumped; upload confirmed and verified
-- [ ] §7.5 integration recorded; `rpl32` single-copy asserted
-- [ ] spec/04-reference-data.md §4.3 label-check bullet updated; todo section removed
+- [x] §7.5 integration recorded; `rpl32` single-copy asserted
+- [x] spec/04-reference-data.md §4.3 label-check bullet updated; todo section removed
 
 ## Outcomes
 
@@ -603,3 +603,19 @@ Checksum: `scripts/refs-v2026.11.sha256`. Version references bumped in
 `conf/integration.config`, `.github/workflows/integration.yml`,
 `deploy/azure/run-wf5-azure.sh`, `scripts/publish_refs_extracted.sh`
 and `docs/azure/README.md`.
+
+### Integration, `v2026.10_1` vs `v2026.11` (`NXF_VER=25.04.0`)
+
+Both runs exited 0, and `tests/integration/assertions.sh` passes on the
+`v2026.11` output, including the new `rpl32` single-copy assertion.
+
+- **Barcodes:** `barcodes.fasta` is byte-identical on INT-ANIMAL-01,
+  INT-PLANT-01-pt and INT-PLANT-01-mt.
+- **INT-ANIMAL-01, INT-PLANT-01-mt:** GFF feature sets are unchanged.
+- **INT-PLANT-01-pt:** 101 → 99 CDS. The two spurious `rpl32` copies at
+  97,798–97,972 and 143,298–143,472 are gone. Both were frameshifted,
+  66 % coverage hits on the NC_064985.1 phantom. The SSC copy at
+  126,608–126,759 (NC_039610.1) remains. `ycf3` and `cemA` stay single
+  copy. Every other feature differs only in its renumbered mRNA ID.
+
+The stub run (`-profile stub -stub-run`) passes.
