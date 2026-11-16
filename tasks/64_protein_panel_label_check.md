@@ -503,3 +503,38 @@ peers hit) would lose about 90 real records. A follow-up review found
 that all four `plant_pt` no-hits are mislabels. In `plant_mt`, though,
 three of the five are divergent *Ulva* (chlorophyte) records, and at
 least one (`rps10`) looks real.
+
+**Rule agreed (2026-11-16): option 2 for `plant_pt` only.** `plant_mt`
+may not be used, so its no-hits stay listed but unflagged, like
+`animal_mt`'s. `--flag-no-hits ORIGIN` turns the rule on per origin, and
+`build_proteins_checked.sh` passes `plant_pt`. A gene counts as
+detectable when at least two of its *other* representatives have an
+own-gene hit.
+
+### §7.3 implementation
+
+- **Victims.** Within one `label_check` pass, suspects are linked
+  through their best other-gene hit. Each round flags the lowest
+  own-gene scorer of each linked group, then rescores from the same
+  hits without the flagged records, until a round finds no suspects.
+  No extra BLAST pass is needed. Limitation: if two mislabels from
+  *different* genera hit each other more strongly than their victims
+  hit their own peers, the victims have the lower own score and are
+  flagged instead. That is no worse than the old behaviour. Per-genus
+  selection means two copies from the same genus (the Camellia
+  `NC_058879.1`/`NC_058880.1` pair) are never selected together, so the
+  known case is safe.
+- **Exclusion key.** Exclusions are keyed on (accession, translation
+  MD5), and each entry records `translation_md5`, `length` and `reason`
+  (`other_gene` or `no_hit`). The filter runs before per-accession
+  dedup, so a correct sibling record stays selectable.
+- **Check against the shipped panel** (`v2026.10_1` hits, new code):
+  `plant_pt` flags exactly the four no-hit records above. `plant_mt`
+  and `animal_mt` flag nothing. `animal_mt` takes 7 s and peaks at
+  about 830 MB.
+- **`NC_007886.1` (*Oryza sativa* indica mt) verified: an alias-table
+  error, not a RefSeq mislabel.** The record's `/gene` is `orfB`, which
+  `assets/organelle_gene_sets.json` maps to `mttB`. In plant
+  mitochondria `orfB` is the old name for **`atp8`** (`mttB`'s old names
+  are `orfX`/`ymf16`/`tatC`), so the label check was right to call it
+  `atp8`-like.
