@@ -190,13 +190,8 @@ sections are unscheduled backlog.
 ### Annotation (`ANNOTATE` / C8)
 
 - (task 63, 2026-11-16) **`INT-ANIMAL-01` publishes a weak second
-  `ND6`.** An antisense hit (`-`, identity 0.24, exons 8377-8707 and
-  9548-9738) sits 128 nt from the real `ND6` (+, 0.66) with no overlap,
-  so task 63's opposite-strand rule cannot drop it. Span clustering used
-  to hide it behind a wide `ND6` hit. Barcodes are unaffected. Removing
-  it needs an identity-based rule (a per-gene floor or a relative
-  identity test), which needs its own brief under spec §5.1 and a look
-  at task 39's rescue.
+  `ND6`** (and `ATP8`, `ND2`, `ND4L` second loci). Briefed as task
+  78_single_copy_secondary_loci.md; remove this item when it lands.
 
 - (task 39, 2026-09-01) **miniprot's `animal_mt` CDS calls over-extend
   across frameshifts, and that over-extension is what creates false
