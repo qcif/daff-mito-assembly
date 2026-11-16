@@ -17,7 +17,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BLAST_IMAGE="quay.io/biocontainers/blast:2.17.0--h66d330f_0"
-MAX_PASSES=3
+MAX_PASSES=8
 BLAST_EVALUE="1e-3"
 BLAST_MAX_TARGETS=500
 BLAST_THREADS=8

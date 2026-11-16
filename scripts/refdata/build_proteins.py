@@ -58,7 +58,7 @@ Usage:
     stays in the pinned container; the selection and flagging logic stay
     here. The full build sequence for an origin set is:
 
-      for pass in 1 2 3:
+      for pass in 1 .. 8:
         build_proteins.py full ... --exclude exclusions.json \
             --emit-selection sel/      # sel/selection.json, <origin>.faa
         for each sel/<origin>.faa, inside the pinned BLAST image:
@@ -113,7 +113,7 @@ MIN_RECORDS = 3
 
 # label_check: best-hit bitscores are read from `blastp -outfmt "6 qseqid
 # sseqid bitscore"`; a representative is flagged on strict other > own.
-DEFAULT_MAX_LABEL_PASSES = 3
+DEFAULT_MAX_LABEL_PASSES = 8
 EXIT_FLAGGED = 2
 SELECTION_FILE = "selection.json"
 LABEL_CHECK_METHOD = (
