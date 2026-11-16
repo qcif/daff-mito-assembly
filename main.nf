@@ -392,7 +392,7 @@ workflow {
         .join(ch_cds_single.mix(SELECT_GENETIC_CODE.out.selected), by: 0)
 
     // Stage 13: barcode subset of stage 12's CDS features + ORF validation
-    EXTRACT_BARCODES(ch_cds, ch_locus_panel)
+    EXTRACT_BARCODES(ch_cds, ch_locus_panel, ch_gene_sets)
 
     // Stage 13a / 14: annotate (merge cds.gff + MITOS2 non-CDS) + visualise
     ch_barrnap_in = ch_cds

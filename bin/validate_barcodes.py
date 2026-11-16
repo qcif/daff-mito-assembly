@@ -55,7 +55,7 @@ import re
 import sys
 from pathlib import Path
 
-from annotation_gff import cluster_loci
+from annotation_gff import build_alias_index, canonicalise, cluster_loci
 from Bio import SeqIO
 from Bio.Seq import Seq
 
@@ -169,10 +169,12 @@ def parse_gff(path: Path) -> list:
     return [rec for rec in mrna.values() if rec['cds']]
 
 
-def cluster_by_locus(records: list) -> dict:
+def cluster_by_locus(records: list, alias_index: dict) -> dict:
     """One highest-identity winner per gene locus (see
-    ``annotation_gff.cluster_loci``); gene symbols are upper-cased."""
-    return cluster_loci(records, lambda r: r['gene'].upper())
+    ``annotation_gff.cluster_loci``), keyed on the canonical gene
+    symbol."""
+    return cluster_loci(
+        records, lambda r: canonicalise(r['gene'], alias_index))
 
 
 def extract_cds_seq(sequences: dict, feature: dict):
@@ -476,23 +478,26 @@ def build_partial_coords_line(feature: dict, start: int, end: int) -> str:
 
 
 def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
-        locus_panel: Path, tables: list, min_identity: float,
-        out_fasta: Path, out_coords: Path, out_tsv: Path,
+        locus_panel: Path, gene_sets_path: Path, tables: list,
+        min_identity: float, out_fasta: Path, out_coords: Path, out_tsv: Path,
         partial_min_nt: int = 0) -> None:
     loci = json.loads(locus_panel.read_text())[assembly_target]
 
     sequences = {
         rec.id: rec.seq for rec in SeqIO.parse(target_fasta, 'fasta')
     }
+    gene_set = json.loads(gene_sets_path.read_text())['sets'][
+        assembly_target]
+    alias_index = build_alias_index(gene_set)
     records = parse_gff(cds_gff)
-    winners_by_gene = cluster_by_locus(records)
+    winners_by_gene = cluster_by_locus(records, alias_index)
 
     tsv_rows = []
     fasta_lines = []
     coords_lines = []
 
     for locus in loci:
-        winners = winners_by_gene.get(locus.upper(), [])
+        winners = winners_by_gene.get(canonicalise(locus, alias_index), [])
         if not winners:
             tsv_rows.append(
                 tsv_row(locus, 'not_found', reason=REASON_NOT_FOUND))
@@ -582,6 +587,9 @@ def main() -> int:
     p.add_argument('--target-fasta', type=Path, required=True)
     p.add_argument('--assembly-target', required=True)
     p.add_argument('--locus-panel', type=Path, required=True)
+    p.add_argument('--gene-sets', type=Path, required=True,
+                   help='organelle_gene_sets.json; supplies the alias '
+                        'table that canonicalises panel gene names')
     p.add_argument('--genetic-codes', required=True,
                    help='Comma-separated NCBI genetic-code table IDs; '
                         'tried in order (clade trial on animal_mt)')
@@ -601,7 +609,7 @@ def main() -> int:
     tables = [int(t) for t in args.genetic_codes.split(',')]
     run(
         args.cds_gff, args.target_fasta, args.assembly_target,
-        args.locus_panel, tables, args.min_identity,
+        args.locus_panel, args.gene_sets, tables, args.min_identity,
         args.out_fasta, args.out_coords, args.out_tsv,
         partial_min_nt=args.partial_min_nt,
     )

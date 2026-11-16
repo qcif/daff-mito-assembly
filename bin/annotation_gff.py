@@ -16,6 +16,46 @@ is copied verbatim from ``cds.gff`` (task 39 §3) and carries no
 derived the same way ``annotate_summary.parse_cds_gff`` derives it.
 """
 
+import re
+
+
+ANTICODON_RE = re.compile(r"\(.*?\)")
+FRAGMENT_SUFFIX_RE = re.compile(r"_\d+$")
+
+
+def normalise_gene_symbol(raw: str) -> str:
+    """Fold a gene symbol for cross-source comparison: uppercase,
+    strip a MITOS2 anticodon parenthetical (``trnF(gaa)`` ->
+    ``TRNF``), strip a MITOS2 fragment-index suffix (``atp8_0`` ->
+    ``ATP8``; anchored to a trailing ``_<digits>`` so ``nad4l`` is
+    untouched), strip an ``MT-`` locus prefix, drop
+    spaces/dashes/underscores. The raw name in GFF attributes is left
+    untouched; only comparison uses this folded form."""
+    s = ANTICODON_RE.sub("", raw)
+    s = FRAGMENT_SUFFIX_RE.sub("", s).upper()
+    if s.startswith("MT-"):
+        s = s[3:]
+    return re.sub(r"[\s_-]", "", s)
+
+
+def build_alias_index(gene_set: dict) -> dict:
+    """normalised alias -> canonical protein_coding gene name."""
+    index = {}
+    aliases = gene_set.get("protein_coding_aliases", {})
+    for canonical in gene_set["protein_coding"]:
+        index[normalise_gene_symbol(canonical)] = canonical
+        for alias in aliases.get(canonical, []):
+            index[normalise_gene_symbol(alias)] = canonical
+    return index
+
+
+def canonicalise(raw: str, alias_index: dict) -> str:
+    """Fold `raw` to its gene-sets canonical symbol where a mapping
+    exists (so ``cob`` and ``CYTB`` compare equal), else fall back to
+    the plain normalised form."""
+    normalised = normalise_gene_symbol(raw)
+    return alias_index.get(normalised, normalised)
+
 
 def parse_attrs(field: str) -> dict:
     attrs = {}

@@ -17,6 +17,7 @@ process EXTRACT_BARCODES {
     input:
     tuple val(meta), path(target_fasta), path(cds_gff), path(genetic_code_json)
     path locus_panel
+    path gene_sets
 
     output:
     tuple val(meta),
@@ -32,6 +33,7 @@ process EXTRACT_BARCODES {
         --target-fasta ${target_fasta} \\
         --assembly-target ${meta.assembly_target} \\
         --locus-panel ${locus_panel} \\
+        --gene-sets ${gene_sets} \\
         --genetic-codes ${codes} \\
         --min-identity 60 \\
         --partial-min-nt ${params.barcode_partial_min_nt} \\
