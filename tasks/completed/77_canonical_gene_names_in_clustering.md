@@ -3,7 +3,7 @@
 **Phase:** P4b (annotation). Found while closing task
 63_cds_locus_clustering.md.
 
-**Status:** in progress (worktree `.claude/worktrees/task-77`). **Precondition:** task 63_cds_locus_clustering.md
+**Status:** complete. **Precondition:** task 63_cds_locus_clustering.md
 merged (this task changes its shared `cluster_loci` caller keys).
 **Before** task 78_single_copy_secondary_loci.md, which needs one name
 per gene to decide what a second copy is.
@@ -184,9 +184,8 @@ Run `-profile integration` on all three fixtures before and after.
 - [x] §2.4 map `alt_genes` checked
 - [x] §3.1 unit tests; 100 % branch; flake8 clean
 - [x] §3.2 stub passes
-- [ ] §3.3 integration before/after recorded; assertion added
-      (assertion added; full `-profile integration` runs and the
-      `null` score counts still outstanding, see Outcomes)
+- [x] §3.3 integration before/after recorded; assertion added
+      (offline C5/C8 replay in place of full runs, approved; see Outcomes)
 - [x] §4 spec updated
 
 
@@ -207,12 +206,16 @@ Run `-profile integration` on all three fixtures before and after.
   there. A name with no alias entry gets its normalised (uppercase) form.
 - **Map (§2.4).** `organelle_map.cluster_loci` reads the gene through
   `gene_symbol`, so it sees the canonical name. No code change.
-- **Verification run: shortcut taken, needs your decision.** A full
-  `-profile integration` before/after was not run (about three fixtures
-  twice, hours on this machine, and no work cache). Instead C5 and C8
-  were run old vs new on the saved `cds.gff` of the existing integration
-  output (bundle `v2026.10_1`, `tests/integration/output/`), in the
-  `neoformit/daff-wf5-scripts:test` image.
+- **Verification: offline replay instead of full integration runs
+  (approved by the user).** C5 and C8, old (`main`) and new code, were
+  run on the saved `cds.gff`/`target.fasta` of the existing integration
+  output (bundle `v2026.10_1`, `tests/integration/output/`) in the
+  `neoformit/daff-wf5-scripts:test` image, with the pipeline's own
+  arguments (`--genetic-codes 2,5`/`1`/`11`, `--partial-min-nt 100`,
+  `--min-identity 60`). A first pass used only the selected table and
+  `--partial-min-nt 0`; it was redone. The old-code replay reproduces
+  the published `barcodes.fasta` byte-for-byte on all three fixtures,
+  which validates the harness.
 
   | Fixture | miniprot features old | new |
   |---|---|---|
@@ -220,20 +223,32 @@ Run `-profile integration` on all three fixtures before and after.
   | `INT-PLANT-01-mt` | 48 | 41 |
   | `INT-PLANT-01-pt` | 91 | 91 |
 
-  The animal and plastid deltas (22, 0) match the task's table. The
-  plant_mt delta is 7 where the table implies 6; not explained.
+  The plant_mt drop is 7, not the 6 the task table implies. The seven
+  merged spellings are `ccmFc`, `ccmFn`, `mat-r`, `rpL16`, `rpL2`,
+  `rpL5` and `orfB`; the last folds into `atp8` through the existing
+  `atp8: [orfB]` alias, so it is a correct merge the table missed.
+  Remaining same-name pairs (animal `ATP8`, `ND2`; plant_mt `nad1`,
+  `rps14`) are at separate loci and belong to task 78.
 - **Barcodes.** Identical for plant_mt and plant_pt. For animal_mt one
   differs: `ND1_contig_10_8886_9815` becomes `ND1_contig_10_8915_9815`.
   The old winner was `NC_035311.1_ND1` at identity 0.8173, the new is
-  `NC_063091.1_nad1` at 0.8510 at the same locus, so it is a
-  better-identity hit under another spelling (spec §4.3 panel-competition
-  rule).
+  `NC_063091.1_nad1` at 0.8510 at the same locus: a better-identity hit
+  under another spelling (spec §4.3 panel-competition rule).
+- **`null` scores.** Counted as features whose gene symbol has no
+  `proteins/<target>/<gene>.faa` in the bundle. Old code: 22 / 7 / 0
+  (animal / plant_mt / plant_pt), exactly the published `null` counts,
+  so every published `null` was a spelling miss. New code: 0 / 0 / 0.
+  A genuine blastp no-hit can still give `null`; none is expected here.
 - **Assertion.** `tests/integration/assertions.sh` has a same-`Name=`
-  overlap check over all fixtures with an annotation GFF. Checked on the
-  new outputs (pass) and on a hand-built overlapping GFF (fails).
-- **Not done:** `null` score counts before/after (needs blastp over the
-  panel), and MITOS2-rescued features unchanged (MITOS2 not run; they
-  carry `Name=` already and the code path is untouched).
+  overlap check over all fixtures with an annotation GFF. Passes on the
+  new outputs; fails on a hand-built overlapping GFF.
+- **Not exercised: MITOS2 cross-check and rescue.** Raw MITOS2 output
+  is not published, so they were not replayed. `agreed` needs any
+  overlap with any same-gene winner, and rescue is blocked by overlap
+  with any winner; the dropped hits sit at near-identical coordinates
+  to the kept winner, so neither outcome should move. The published
+  animal cross-check has 13 agreed, 0 conflicts. The next nightly
+  integration run settles this.
 - **Stub:** passes under `NXF_VER=25.04.0` (CI's version). The default
   local Nextflow 26.04.6 fails to parse `nextflow.config` line 20,
   unrelated to this task.
