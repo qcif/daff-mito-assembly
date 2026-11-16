@@ -1,1 +1,0 @@
-- 64_protein_panel_label_check branch:task-64-no-hit-followup worktree:.claude/worktrees/task-64b
