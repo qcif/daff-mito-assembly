@@ -35,6 +35,8 @@ Read ./tasks/$1_*.md and carry out the specified task.
   code, or background rationale in the comment — that belongs in the task
   file's Outcomes section and the commit message, which `git blame` can
   always recover.
+- Use sonnet agent(s) at your discretion for procedural tasks that shouldn't
+  require complex reasoning.
 
 **Task completion**
 - When the task is complete, ensure that any checklists in the task file are
