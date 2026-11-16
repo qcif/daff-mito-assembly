@@ -480,15 +480,15 @@ own-gene hit.
 
 | Origin | Gene | Accession | Len | Median | N-term | Peers hit |
 |---|---|---|---|---|---|---|
-| plant_pt | psbJ | NC_081702.1 | 50 | 40.0 | `MEESRVNGRYYW…` |  |
-| plant_pt | rpl32 | NC_046059.1 | 88 | 56.5 | `MKNLHILYIEKF…` |  |
-| plant_pt | rpl32 | NC_064985.1 | 62 | 56.5 | `MKSFQRFSLTLS…` |  |
-| plant_pt | rpl36 | NC_043922.1 | 38 | 37.0 | `MSRIGTNHYNSS…` |  |
-| plant_mt | atp4 | NC_041082.1 | 103 | 192.0 | `MSLNLTIYYIIA…` |  |
-| plant_mt | rpl5 | NC_040163.1 | 218 | 186 | `MQYQKCIDQQIL…` |  |
-| plant_mt | rps10 | NC_040163.1 | 300 | 125.0 | `MLIKKQHNKNDI…` |  |
-| plant_mt | rps14 | NC_029182.1 | 120 | 100.0 | `MQDASGMIGRTE…` |  |
-| plant_mt | rps4 | NC_065202.1 | 256 | 338.5 | `MTSNSKKLNNTK…` |  |
+| plant_pt | psbJ | NC_081702.1 | 50 | 40.0 | `MEESRVNGRYYW…` |9/10 |
+| plant_pt | rpl32 | NC_046059.1 | 88 | 56.5 | `MKNLHILYIEKF…` |8/10 |
+| plant_pt | rpl32 | NC_064985.1 | 62 | 56.5 | `MKSFQRFSLTLS…` |8/10 |
+| plant_pt | rpl36 | NC_043922.1 | 38 | 37.0 | `MSRIGTNHYNSS…` |9/10 |
+| plant_mt | atp4 | NC_041082.1 | 103 | 192.0 | `MSLNLTIYYIIA…` |9/10 |
+| plant_mt | rpl5 | NC_040163.1 | 218 | 186 | `MQYQKCIDQQIL…` |8/9 |
+| plant_mt | rps10 | NC_040163.1 | 300 | 125.0 | `MLIKKQHNKNDI…` |9/10 |
+| plant_mt | rps14 | NC_029182.1 | 120 | 100.0 | `MQDASGMIGRTE…` |9/10 |
+| plant_mt | rps4 | NC_065202.1 | 256 | 338.5 | `MTSNSKKLNNTK…` |9/10 |
 
 animal_mt (100): by gene ATP8 63, ND6 12, ND4L 11, atp8 6, nad4L 2, and
 one each ATP6, COX3, nad3, nad6, ND3, ND4. The 63 ATP8 records are
