@@ -50,7 +50,24 @@ def parse_args():
                    help="built bundle root, e.g. refs/v2026.08")
     p.add_argument("--getorganelle-db", default="",
                    help="GetOrganelleDB release tag or checkout path")
+    p.add_argument("--carried-over", action="append", default=[],
+                   metavar="COMPONENT=VERSION",
+                   help="repeatable: a bundle component copied unchanged "
+                        "from an earlier version, e.g. recruit=v2026.10_1")
     return p.parse_args()
+
+
+def parse_carried_over(entries: list) -> dict:
+    """{component: source version} from COMPONENT=VERSION strings."""
+    out = {}
+    for entry in entries:
+        component, _, version = entry.partition("=")
+        if component not in BUNDLE_DIRS or not version:
+            raise ValueError(
+                f"--carried-over expects one of {BUNDLE_DIRS}=VERSION, "
+                f"got {entry!r}")
+        out[component] = version
+    return out
 
 
 def sha256(path: Path) -> str:
@@ -148,14 +165,15 @@ def recruit_panels(
     return panels
 
 
-def build_manifest(bundle: Path, getorganelle_db: str) -> dict:
+def build_manifest(bundle: Path, getorganelle_db: str,
+                   carried_over: dict = None) -> dict:
     provenance = read_json(bundle / PROVENANCE_SIDECAR)
     masking = read_json(bundle / MASKING_SIDECAR)
     animal_masking = read_json(bundle / ANIMAL_MASKING_SIDECAR)
     protein_panel = read_json(bundle / PROTEIN_PANEL_SIDECAR)
     annotate_refs = read_json(bundle / ANNOTATE_SIDECAR)
 
-    return {
+    manifest = {
         '$schema': 'wf5/refs-manifest/v1',
         'version': bundle.name,
         'generated_at': date.today().isoformat(),
@@ -166,6 +184,9 @@ def build_manifest(bundle: Path, getorganelle_db: str) -> dict:
         'annotate_refs': annotate_refs,
         'artefacts': digest_tree(bundle),
     }
+    if carried_over:
+        manifest['carried_over'] = carried_over
+    return manifest
 
 
 def main():
@@ -175,7 +196,12 @@ def main():
         print(f"ERROR: no such bundle: {bundle}", file=sys.stderr)
         sys.exit(1)
 
-    manifest = build_manifest(bundle, args.getorganelle_db)
+    try:
+        carried_over = parse_carried_over(args.carried_over)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
+    manifest = build_manifest(bundle, args.getorganelle_db, carried_over)
     out = bundle / "manifest.json"
     out.write_text(json.dumps(manifest, indent=2) + "\n")
     print(

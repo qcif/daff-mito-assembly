@@ -680,5 +680,59 @@ class TestPipeline(unittest.TestCase):
         self.assertEqual(bp.main_label_check(self._lc(2, 3)), bp.EXIT_FLAGGED)
 
 
+class TestCarryOver(unittest.TestCase):
+    """Copy whole origins from an earlier bundle into a fresh build."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = bp.Path(self._tmp.name)
+        self.src, self.into = tmp / "src", tmp / "into"
+        (self.src / "animal_mt").mkdir(parents=True)
+        (self.src / "animal_mt" / "COX1.faa").write_text(">a\nM\n")
+        (self.src / "provenance.json").write_text(json.dumps({
+            "refseq_release": "237",
+            "genes": {"animal_mt": {"COX1": {"representatives": 1}}},
+            "strata_config": {"animal_mt": [{"term": None, "budget": 1}]},
+            "label_check": {"animal_mt": {"excluded": []}},
+        }))
+        (self.into / "plant_pt").mkdir(parents=True)
+        (self.into / "provenance.json").write_text(json.dumps({
+            "refseq_release": "238",
+            "genes": {"plant_pt": {}},
+            "strata_config": {"plant_pt": []},
+        }))
+
+    def _args(self, origins):
+        return Namespace(
+            source=str(self.src), source_version="v8",
+            into=str(self.into), origin=origins)
+
+    def test_origin_copied_and_recorded(self):
+        bp.main_carry_over(self._args(["animal_mt"]))
+        prov = json.loads((self.into / "provenance.json").read_text())
+        self.assertTrue((self.into / "animal_mt" / "COX1.faa").is_file())
+        self.assertEqual(prov["refseq_release"], "238")
+        self.assertEqual(prov["genes"]["animal_mt"],
+                         {"COX1": {"representatives": 1}})
+        self.assertEqual(prov["label_check"]["animal_mt"],
+                         {"excluded": []})
+        self.assertEqual(prov["carried_over"], {"animal_mt": {
+            "from_bundle": "v8", "refseq_release": "237"}})
+
+    def test_origin_without_label_check_copied(self):
+        prov = json.loads((self.src / "provenance.json").read_text())
+        del prov["label_check"]
+        (self.src / "provenance.json").write_text(json.dumps(prov))
+        bp.main_carry_over(self._args(["animal_mt"]))
+        out = json.loads((self.into / "provenance.json").read_text())
+        self.assertNotIn("label_check", out)
+
+    def test_refuses_to_overwrite_built_origin(self):
+        (self.src / "plant_pt").mkdir()
+        with self.assertRaises(SystemExit):
+            bp.main_carry_over(self._args(["plant_pt"]))
+
+
 if __name__ == "__main__":
     unittest.main()

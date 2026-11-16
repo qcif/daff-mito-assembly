@@ -73,6 +73,15 @@ Usage:
 
     Exclusions are keyed on (accession, translation), so a correct
     record from the same accession and gene stays selectable.
+
+  carry_over — copies whole origins (panel files and provenance entries)
+    from an earlier bundle's proteins/ into a freshly built one, when only
+    some origins are rebuilt. Each is recorded under `carried_over` with
+    its source bundle and RefSeq release:
+
+      build_proteins.py carry_over --source refs/v2026.10_1/proteins \
+          --source-version v2026.10_1 --into refs/v2026.11/proteins \
+          --origin animal_mt --origin plant_mt
       build_proteins.py full ... --exclude exclusions.json   # final write
 
     scripts/refdata/build_proteins_checked.sh runs this loop.
@@ -178,6 +187,18 @@ def parse_args():
         "--flag-no-hits", action="append", default=[], metavar="ORIGIN",
         help="repeatable: also flag representatives with no hits at all "
              "when their gene's other representatives hit each other")
+
+    carry = sub.add_parser(
+        "carry_over",
+        help="copy whole origins from an earlier bundle's proteins/")
+    carry.add_argument("--source", required=True, metavar="DIR",
+                       help="earlier bundle's proteins/ directory")
+    carry.add_argument("--source-version", required=True,
+                       help="that bundle's version, e.g. v2026.10_1")
+    carry.add_argument("--into", required=True, metavar="DIR",
+                       help="freshly built proteins/ directory")
+    carry.add_argument("--origin", action="append", required=True,
+                       help="repeatable: origin to carry over")
 
     return p.parse_args()
 
@@ -1124,12 +1145,45 @@ def main_full(args):
     print(f"[proteins] done: {out_root}")
 
 
+def main_carry_over(args):
+    """
+    Copy each `--origin` panel and its provenance entries from an
+    earlier bundle into a freshly built proteins/ directory, recording
+    the source bundle and RefSeq release under `carried_over`.
+    """
+    import shutil
+    source = Path(args.source)
+    into = Path(args.into)
+    src_prov = json.loads((source / "provenance.json").read_text())
+    prov = json.loads((into / "provenance.json").read_text())
+    for origin in args.origin:
+        if (into / origin).exists() or origin in prov["genes"]:
+            print(f"ERROR: {origin} already present in {into}",
+                  file=sys.stderr)
+            sys.exit(1)
+        shutil.copytree(source / origin, into / origin)
+        prov["genes"][origin] = src_prov["genes"][origin]
+        prov["strata_config"][origin] = src_prov["strata_config"][origin]
+        if origin in src_prov.get("label_check", {}):
+            prov.setdefault("label_check", {})[origin] = (
+                src_prov["label_check"][origin])
+        prov.setdefault("carried_over", {})[origin] = {
+            "from_bundle": args.source_version,
+            "refseq_release": src_prov["refseq_release"],
+        }
+    (into / "provenance.json").write_text(json.dumps(prov, indent=2) + "\n")
+    print(f"[proteins] carried over {', '.join(args.origin)} from "
+          f"{args.source_version}", file=sys.stderr)
+
+
 def main():
     args = parse_args()
     if args.mode == "barcode":
         main_barcode(args)
     elif args.mode == "label_check":
         sys.exit(main_label_check(args))
+    elif args.mode == "carry_over":
+        main_carry_over(args)
     else:
         main_full(args)
 

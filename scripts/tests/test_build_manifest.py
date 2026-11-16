@@ -40,5 +40,25 @@ class TestManifestLabelCheck(unittest.TestCase):
             "proteins/provenance.json", manifest["artefacts"])
 
 
+class TestCarriedOver(unittest.TestCase):
+
+    def test_carried_over_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "v9"
+            bundle.mkdir()
+            carried = bm.parse_carried_over(
+                ["recruit=v8", "validate=v8"])
+            manifest = bm.build_manifest(bundle, "db", carried)
+            plain = bm.build_manifest(bundle, "db")
+        self.assertEqual(
+            manifest["carried_over"], {"recruit": "v8", "validate": "v8"})
+        self.assertNotIn("carried_over", plain)
+
+    def test_unknown_component_rejected(self):
+        for bad in ("bogus=v8", "recruit=", "recruit"):
+            with self.assertRaises(ValueError):
+                bm.parse_carried_over([bad])
+
+
 if __name__ == "__main__":
     unittest.main()
