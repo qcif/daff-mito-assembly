@@ -395,13 +395,20 @@ sections are unscheduled backlog.
   `-c tests/stub/inject_filtlong_failure.config`) to confirm the blob →
   local log copy.
 
-## From task 64
+## From task 64 (§7 follow-up)
 
-- Label check: stop victims being excluded. Flag only the worst
-  offender per mutual-best pair (e.g. lowest own-gene score first),
-  re-check, so records that only look wrong because of a mislabelled
-  peer are kept.
-- Label check: exclude by (accession, translation) rather than
-  accession, so a correct duplicate record for the same gene (ycf3
-  169 aa beside the mislabelled 198 aa) can be selected instead.
-- Unverified: plant_mt NC_007886.1 `mttB` flagged as atp8-like.
+- plant_mt: the panel is still the RefSeq 237 one carried over from
+  v2026.10_1. Rebuilding it picks up the `orfB` → `atp8` alias fix, and
+  its five unflagged no-hits need review if plant_mt is used:
+  `rps14` NC_029182.1 (*Brassica nigra*) is very likely not rps14, and
+  four divergent *Ulva* records (`atp4`, `rpl5`, `rps10`, `rps4`) are
+  unclear (see task 64 Outcomes).
+- Label check: within a linked group of suspects, the lowest own-gene
+  score is flagged first. Two mislabels from different genera that hit
+  each other strongly could outscore their victims' own-gene scores, and
+  the victims would then be flagged. This hasn't been seen yet. A
+  per-gene median score would be more robust if it ever happens.
+- plant_pt `ycf3` NC_045912.1 (*Allium cyathophorum*) is 238 aa with a
+  repeated C-terminal `…WLKITRRFE` (ycf3 is about 168 aa). It passes
+  the label check because it is still ycf3-like. Check whether the
+  extension creates a bad miniprot boundary.

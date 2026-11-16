@@ -390,9 +390,9 @@ class TestFlagMislabelled(unittest.TestCase):
             ("A1", "ycf3"), ("A2", "ycf3"), ("A3", "ycf3"),
             ("B1", "clpP"), ("B2", "clpP"))
 
-    def _flag(self, rows):
+    def _flag(self, rows, flag_no_hits=False):
         return bp.flag_mislabelled(
-            self.gene_of, self.id_acc, _hits(*rows))
+            self.gene_of, self.id_acc, _hits(*rows), flag_no_hits)
 
     def test_best_hit_other_gene_is_flagged_with_scores(self):
         flagged, no_hits = self._flag([
@@ -401,12 +401,12 @@ class TestFlagMislabelled(unittest.TestCase):
             ("A3_ycf3", "B2_clpP", 300.0),
         ])
         self.assertEqual(flagged, [{
-            "accession": "A3", "labelled_gene": "ycf3",
-            "best_other_gene": "clpP",
+            "id": "A3_ycf3", "accession": "A3", "labelled_gene": "ycf3",
+            "reason": bp.REASON_OTHER_GENE, "best_other_gene": "clpP",
             "own_bitscore": 41.2, "other_bitscore": 389.0,
         }])
         # A1, A2, B1, B2 have no hits at all.
-        self.assertEqual(no_hits, 4)
+        self.assertEqual(len(no_hits), 4)
 
     def test_equal_scores_not_flagged(self):
         flagged, _ = self._flag([
@@ -423,12 +423,89 @@ class TestFlagMislabelled(unittest.TestCase):
     def test_no_hits_counted_not_flagged(self):
         flagged, no_hits = self._flag([])
         self.assertEqual(flagged, [])
-        self.assertEqual(no_hits, 5)
+        self.assertEqual(len(no_hits), 5)
+
+    def test_no_hits_described_with_length_and_median(self):
+        _, no_hit_ids = self._flag([])
+        rep_of = {
+            rid: {"accession": acc, "length": 100}
+            for rid, acc in self.id_acc.items()}
+        rep_of["A3_ycf3"]["length"] = 40
+        out = bp.describe_no_hits(no_hit_ids, self.gene_of, rep_of)
+        a3 = [e for e in out if e["accession"] == "A3"][0]
+        self.assertEqual(a3, {
+            "accession": "A3", "gene": "ycf3", "length": 40,
+            "gene_median_length": 100})
+
+    def test_no_hit_flagged_when_peers_hit_each_other(self):
+        rows = [
+            ("A1_ycf3", "A2_ycf3", 80.0), ("A2_ycf3", "A1_ycf3", 80.0)]
+        flagged, no_hits = self._flag(rows, flag_no_hits=True)
+        self.assertEqual(
+            [(f["accession"], f["reason"]) for f in flagged],
+            [("A3", bp.REASON_NO_HIT)])
+        self.assertIsNone(flagged[0]["best_other_gene"])
+        # clpP peers do not hit each other, so B1 and B2 are kept.
+        self.assertEqual(no_hits, ["B1_clpP", "B2_clpP"])
+
+    def test_no_hit_kept_when_peers_do_not_hit_each_other(self):
+        flagged, no_hits = self._flag([], flag_no_hits=True)
+        self.assertEqual(flagged, [])
+        self.assertEqual(len(no_hits), 5)
+
+    def test_no_hit_rule_off_by_default(self):
+        rows = [
+            ("A1_ycf3", "A2_ycf3", 80.0), ("A2_ycf3", "A1_ycf3", 80.0)]
+        flagged, no_hits = self._flag(rows)
+        self.assertEqual(flagged, [])
+        self.assertIn("A3_ycf3", no_hits)
+
+    def test_victim_of_mislabelled_peer_survives(self):
+        # M is a petA labelled cemA; P1 scores M above its own peers.
+        gene_of, id_acc = _ids(
+            ("P1", "petA"), ("P2", "petA"), ("P3", "petA"),
+            ("M", "cemA"), ("C1", "cemA"), ("C2", "cemA"))
+        rows = [
+            ("P1_petA", "M_cemA", 649.0), ("P1_petA", "P2_petA", 629.0),
+            ("P2_petA", "P1_petA", 629.0), ("P2_petA", "M_cemA", 600.0),
+            ("P3_petA", "P1_petA", 500.0),
+            ("M_cemA", "P1_petA", 649.0), ("M_cemA", "P2_petA", 600.0),
+            ("C1_cemA", "C2_cemA", 400.0), ("C2_cemA", "C1_cemA", 400.0),
+        ]
+        flagged, _ = bp.flag_mislabelled(gene_of, id_acc, _hits(*rows))
+        self.assertEqual([f["accession"] for f in flagged], ["M"])
+
+    def test_unlinked_mislabels_flagged_in_same_round(self):
+        gene_of, id_acc = _ids(
+            ("P1", "petA"), ("P2", "petA"), ("M1", "cemA"),
+            ("C1", "cemA"), ("C2", "cemA"), ("Y", "ycf3"))
+        rows = [
+            ("P1_petA", "P2_petA", 600.0), ("P2_petA", "P1_petA", 600.0),
+            ("M1_cemA", "P1_petA", 700.0), ("M1_cemA", "C1_cemA", 10.0),
+            ("C1_cemA", "C2_cemA", 400.0), ("C2_cemA", "C1_cemA", 400.0),
+            ("Y_ycf3", "C2_cemA", 50.0),
+        ]
+        flagged, _ = bp.flag_mislabelled(gene_of, id_acc, _hits(*rows))
+        self.assertEqual(
+            [(f["accession"], f["best_other_gene"]) for f in flagged],
+            [("M1", "petA"), ("Y", "cemA")])
+
+    def test_chain_resolves_over_rounds(self):
+        # P1 is a victim of M; once M goes, P1 is clean.
+        gene_of, id_acc = _ids(
+            ("P1", "petA"), ("P2", "petA"), ("M", "cemA"), ("C1", "cemA"))
+        rows = [
+            ("P1_petA", "M_cemA", 650.0), ("P1_petA", "P2_petA", 600.0),
+            ("M_cemA", "P2_petA", 660.0), ("M_cemA", "C1_cemA", 20.0),
+            ("P2_petA", "M_cemA", 660.0), ("P2_petA", "P1_petA", 600.0),
+        ]
+        flagged, _ = bp.flag_mislabelled(gene_of, id_acc, _hits(*rows))
+        self.assertEqual([f["accession"] for f in flagged], ["M"])
 
     def test_self_hits_ignored(self):
         flagged, no_hits = self._flag([("A1_ycf3", "A1_ycf3", 999.0)])
         self.assertEqual(flagged, [])
-        self.assertEqual(no_hits, 5)
+        self.assertEqual(len(no_hits), 5)
 
     def test_multiple_hsps_take_max_and_input_order_irrelevant(self):
         rows = [
@@ -509,7 +586,8 @@ class TestPipeline(unittest.TestCase):
         return Namespace(
             selection=str(self.tmp / "sel"),
             exclusions=str(self.tmp / "ex.json"),
-            pass_number=pass_number, max_passes=max_passes)
+            pass_number=pass_number, max_passes=max_passes,
+            flag_no_hits=["plant_pt"])
 
     def _write_hits(self, rows):
         (self.tmp / "sel" / "plant_pt.hits.tsv").write_text(
@@ -549,8 +627,9 @@ class TestPipeline(unittest.TestCase):
 
     def test_gene_pushed_below_minimum_is_dropped_and_recorded(self):
         (self.tmp / "ex.json").write_text(json.dumps({"plant_pt": {
-            "iterations": 1, "no_hits": 0, "excluded": [{
+            "iterations": 1, "no_hits": [], "excluded": [{
                 "accession": "rbcL0", "labelled_gene": "rbcL",
+                "translation_md5": bp.translation_md5("M" * 50),
                 "best_other_gene": "clpP",
                 "own_bitscore": 1.0, "other_bitscore": 2.0}]}}))
         bp.main_full(self._args(
@@ -563,11 +642,96 @@ class TestPipeline(unittest.TestCase):
             [{"gene": "rbcL", "candidates_before_exclusion": 3,
               "candidates_after_exclusion": 2}])
 
+    def test_exclusion_keeps_correct_sibling_record(self):
+        # ycf30 also carries a longer mislabelled ycf3 record, which
+        # dedup would pick; excluding only that translation must leave
+        # the correct one selectable.
+        with open(self.tmp / "cds.jsonl", "a") as fh:
+            fh.write(json.dumps(_rec(
+                "ycf30", "ycf3gen0 sp.", ["Viridiplantae"],
+                gene="ycf3", translation="C" * 200)) + "\n")
+        (self.tmp / "ex.json").write_text(json.dumps({"plant_pt": {
+            "iterations": 1, "no_hits": [], "excluded": [{
+                "accession": "ycf30", "labelled_gene": "ycf3",
+                "translation_md5": bp.translation_md5("C" * 200)}]}}))
+        bp.main_full(self._args(exclude=str(self.tmp / "ex.json")))
+        sel = json.loads((self.tmp / "sel" / "selection.json").read_text())
+        ycf30 = [r for r in sel["plant_pt"]["ycf3"]
+                 if r["accession"] == "ycf30"]
+        self.assertEqual(
+            [r["translation_md5"] for r in ycf30],
+            [bp.translation_md5("M" * 50)])
+
+    def test_label_check_records_md5_and_no_hit_flag(self):
+        bp.main_full(self._args())
+        self._write_hits([("BAD_ycf3", "clpP0_clpP", 300.0)])
+        bp.main_label_check(self._lc(1))
+        block = json.loads((self.tmp / "ex.json").read_text())["plant_pt"]
+        self.assertTrue(block["flag_no_hits"])
+        self.assertEqual(block["excluded"][0]["translation_md5"],
+                         bp.translation_md5("M" * 99))
+        self.assertEqual(block["excluded"][0]["length"], 99)
+        self.assertNotIn("id", block["excluded"][0])
+
     def test_fails_at_iteration_cap(self):
         bp.main_full(self._args())
         self._write_hits([("BAD_ycf3", "clpP0_clpP", 300.0)])
         self.assertEqual(bp.main_label_check(self._lc(3, 3)), 1)
         self.assertEqual(bp.main_label_check(self._lc(2, 3)), bp.EXIT_FLAGGED)
+
+
+class TestCarryOver(unittest.TestCase):
+    """Copy whole origins from an earlier bundle into a fresh build."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = bp.Path(self._tmp.name)
+        self.src, self.into = tmp / "src", tmp / "into"
+        (self.src / "animal_mt").mkdir(parents=True)
+        (self.src / "animal_mt" / "COX1.faa").write_text(">a\nM\n")
+        (self.src / "provenance.json").write_text(json.dumps({
+            "refseq_release": "237",
+            "genes": {"animal_mt": {"COX1": {"representatives": 1}}},
+            "strata_config": {"animal_mt": [{"term": None, "budget": 1}]},
+            "label_check": {"animal_mt": {"excluded": []}},
+        }))
+        (self.into / "plant_pt").mkdir(parents=True)
+        (self.into / "provenance.json").write_text(json.dumps({
+            "refseq_release": "238",
+            "genes": {"plant_pt": {}},
+            "strata_config": {"plant_pt": []},
+        }))
+
+    def _args(self, origins):
+        return Namespace(
+            source=str(self.src), source_version="v8",
+            into=str(self.into), origin=origins)
+
+    def test_origin_copied_and_recorded(self):
+        bp.main_carry_over(self._args(["animal_mt"]))
+        prov = json.loads((self.into / "provenance.json").read_text())
+        self.assertTrue((self.into / "animal_mt" / "COX1.faa").is_file())
+        self.assertEqual(prov["refseq_release"], "238")
+        self.assertEqual(prov["genes"]["animal_mt"],
+                         {"COX1": {"representatives": 1}})
+        self.assertEqual(prov["label_check"]["animal_mt"],
+                         {"excluded": []})
+        self.assertEqual(prov["carried_over"], {"animal_mt": {
+            "from_bundle": "v8", "refseq_release": "237"}})
+
+    def test_origin_without_label_check_copied(self):
+        prov = json.loads((self.src / "provenance.json").read_text())
+        del prov["label_check"]
+        (self.src / "provenance.json").write_text(json.dumps(prov))
+        bp.main_carry_over(self._args(["animal_mt"]))
+        out = json.loads((self.into / "provenance.json").read_text())
+        self.assertNotIn("label_check", out)
+
+    def test_refuses_to_overwrite_built_origin(self):
+        (self.src / "plant_pt").mkdir()
+        with self.assertRaises(SystemExit):
+            bp.main_carry_over(self._args(["plant_pt"]))
 
 
 if __name__ == "__main__":

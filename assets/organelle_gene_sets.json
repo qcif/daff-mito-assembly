@@ -70,7 +70,7 @@
         "matR", "mttB", "sdh3", "sdh4"
       ],
       "protein_coding_aliases": {
-        "mttB": ["orfB"]
+        "atp8": ["orfB"]
       },
       "rrna": ["rrn5", "rrn18", "rrn26"],
       "trna_count_approx": 20
