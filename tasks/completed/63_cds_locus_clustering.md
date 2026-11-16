@@ -3,27 +3,7 @@
 **Phase:** P4b (plant annotation arms). Rolled out of task
 32_research_plastid_noncds.md §7.2 and §7.5.
 
-**Status:** in progress on branch origin/worktree-task-63. Last update:
-
->Task 63 is partly done: the code, unit tests and spec updates are committed, but the integration side needs a machine with Nextflow. I committed to the task-63 worktree (a40091a, branch worktree-task-63). I did not merge it, and the task file is still in tasks/ rather than tasks/completed/.
->Done
->
->Shared clustering: cluster_loci in bin/annotation_gff.py now groups hits by gene, contig and strand, and links them only when an exon overlaps an exon. Both the barcode extractor and the annotator call it, so they pick the same winner. Ties go to the leftmost start, then the lowest mRNA ID.
->Intron cap: params.miniprot_max_intron is 5,000 bp for plant_pt and 200,000 for the other two targets. It is passed to miniprot as -G and recorded as max_intron in genetic_code.json. The animal trial step (select_genetic_code.py) now needs a --max-intron argument to write it.
->Tests: I added unit tests for the clustering, including the rpl2 case and a check that the barcode and annotation callers agree. 293 tests in the touched and neighbouring test modules pass.
->Integration assertion: plant_pt/annotation_bounds.json now lists ir_pair_genes, and assertions.sh checks each appears at least twice. I only checked that the script and JSON are syntactically valid.
->Spec and todo: I updated the stage 12, barcode extractor and annotator rows, added a new §9 item 13 for the intron cap, and added the barcode length check to tasks/todo.md.
->Not done, because this machine has no Nextflow, Docker or fixture outputs
->
->The stub run (§5.2).
->The before/after integration comparison (§5.3), which is where the expected rpl2 1 → 2 change would show up.
->The frameshift diagnosis (§2.3). So the spec §9 item 6 text and the possible Annotation todo item are still to write.
->The 100% branch coverage and flake8 checks, since neither tool is installed here.
->I reported this wrongly earlier. At one point I said the new unit tests were written, but that edit had been interrupted. They are written now and run. The "Not done" items above are also listed in the task's Outcomes section.
->Decision for you: run the outstanding checks in CI or on the workstation before merging, or merge now and track them separately? tasks/active.md on main still lists task 63. It's uncommitted, and it should stay until the merge.
-
-
-**No preconditions.** Independent of task
+**Status:** done (2026-11-16). **No preconditions.** Independent of task
 64_protein_panel_label_check.md and task 65_plastid_noncds_barrnap.md.
 Should land before task 66_plastid_map_structure.md, whose §3.3 makes
 the same clustering change in the map and should reuse this task's
@@ -341,13 +321,225 @@ task 65 add to this file. Create it here so they extend it.
 
 ## 7. Checklist
 
-- [ ] §2.1 shared clustering in one module; C5 and C8 call it
-- [ ] §2.2 `-G` per-target param wired and recorded in provenance
-- [ ] §2.3 frameshifts classified; todo items added
-- [ ] §5.1 unit tests; 100 % branch on C5, C8 and the shared module;
+- [x] §2.1 shared clustering in one module; C5 and C8 call it
+- [x] §2.2 `-G` per-target param wired and recorded in provenance
+- [x] §2.3 frameshifts classified; todo items added
+- [x] §5.1 unit tests; 100 % branch on C5, C8 and the shared module;
       flake8 clean
-- [ ] §5.2 stub run passes
-- [ ] §5.3 before/after recorded; no barcode lost or degraded;
+- [x] §5.2 stub run passes
+- [x] §5.3 before/after recorded; no barcode lost or degraded;
       `plant_pt/annotation_bounds.json` created and asserted
-- [ ] §6 spec updated
-- [ ] Outcomes section written
+- [x] §6 spec updated
+- [x] Outcomes section written
+
+## 8. Follow-up: drop same-gene winners that overlap on opposite strands
+
+Added 2026-10-23 after the §5.3 runs, approved as part of this task.
+
+### 8.1 Problem
+
+Splitting loci by strand (§2.1) lets a weak hit on the opposite strand
+become its own locus. Span clustering used to merge it into the real
+locus, where it lost on identity. Now it wins its own one-hit locus and
+gets published:
+
+- `INT-ANIMAL-01`: a second `ND6` mRNA, identity 0.24, `qcovhsp` 23,
+  on the strand opposite the real `ND6` (identity 0.66), overlapping it.
+- `INT-PLANT-01-pt` (2026-10-13 `cds.gff`, `-G 5000`): an `rpl32`
+  feature at 126,557–126,757 (+, identity 0.61) over the real `rpl32` at
+  126,608–126,759 (−, identity 0.92).
+
+On main, `INT-ANIMAL-01` publishes one `ND6`, so merging §2.1 as it is
+would make the published annotation worse.
+
+### 8.2 Rule
+
+A real gene never has exons overlapping a copy of itself on the other
+strand. So when two winners of the same gene on the same contig are on
+opposite strands and `exons_overlap()` is true for them, one of them is
+an artifact. Keep the better one by `_winner_key` (identity, then
+leftmost start, then end, then lowest `mrna_id`) and drop the other.
+
+- The rule has no threshold, so nothing is tuned on the fixtures
+  (spec §5.1). An identity floor was considered and rejected for that
+  reason.
+- Apply it after per-strand clustering, inside the shared
+  `cluster_loci` in `bin/annotation_gff.py`, so C5 and C8 still agree
+  (§3, barcode coherence).
+- Resolve chains deterministically: process winners in `_winner_key`
+  order and drop any winner that overlaps an already-kept winner on the
+  opposite strand.
+- This respects task 31 §4 point 6 (never de-duplicate by gene name),
+  because the rule acts only on overlapping exons. Inverted-repeat
+  copies sit at mirrored positions and never overlap, so both are kept.
+- §2.4 stays out of scope: this rule covers the *same* gene name only,
+  never two different names on the same exons (task 64).
+
+### 8.3 Tests
+
+Add to `scripts/tests/test_annotation_gff.py`, keeping 100 % branch
+coverage:
+
+- **`ND6` shape:** a strong hit on − and a weak hit on + with
+  overlapping exons give one winner, the strong one. The same holds with
+  the strands swapped.
+- **No overlap, both kept:** the existing §5.1 rule "identical exons on
+  opposite strands give two loci" changes. Identical exons now give one
+  locus. Replace it with opposite-strand hits that do *not* overlap,
+  which give two loci.
+- **`rpl2` and IR copies:** the existing tests pass unchanged.
+- **Tie:** equal identity on opposite strands drops the same hit
+  whatever the input order.
+- **Chain:** A (+) overlaps B (−), and B overlaps C (+), but A does not
+  overlap C. With A best, A and C are kept and B is dropped.
+- **C5/C8 agreement:** this test still passes.
+
+### 8.4 Verification
+
+- Re-run the old-versus-new clustering comparison on the existing
+  `cds.gff` of all three fixtures. Expected: the `ND6` and `rpl32`
+  antisense features go, and nothing else changes compared with the
+  §5.3 results. In particular `rpl2` stays at 2 and every
+  `ir_pair_genes` gene keeps at least 2 copies.
+- Re-run `-profile integration` for `INT-ANIMAL-01` (about 5 minutes).
+  Expected: one `ND6`, `status: ok`, 0 cross-check conflicts, barcodes
+  unchanged.
+- No full `INT-PLANT-01-pt` re-run is needed if the comparison matches,
+  because this rule changes only which clustered winners are kept.
+- spec/02-stages.md C5/C8 rows: add the opposite-strand rule to the
+  locus-clustering description.
+- Remove the "Weak antisense hits" item from tasks/todo.md (Annotation).
+
+### 8.5 Checklist
+
+- [x] §8.2 opposite-strand suppression in `cluster_loci`
+- [x] §8.3 unit tests; 100 % branch; flake8 clean
+- [x] §8.4 fixture comparison recorded in Outcomes (`INT-ANIMAL-01` run skipped, see Outcomes)
+- [x] §8.4 spec C5/C8 rows updated; todo item narrowed to `ND6`
+
+## Outcomes
+
+### Done (2026-10-22, worktree `task-63`)
+
+- §2.1: `cluster_loci`, `exons_overlap` and `_components` are in
+  `bin/annotation_gff.py` (stdlib-only; it was chosen over `intervals.py`
+  because GFF exons are inclusive, `intervals.py` is half-open). The
+  grouping key is (gene, seqid, strand); components come from one sweep
+  over the sorted exons. Tie-break: highest identity, then leftmost
+  start, then end, then lowest `mrna_id`. C5 `cluster_by_locus` and C8
+  `cluster_cds_by_gene` are one-line callers. C8's `parse_cds_gff` now
+  records `mrna_id` so both callers break ties identically. Task 66 can
+  import `exons_overlap`.
+- §2.2: `params.miniprot_max_intron` (animal_mt 200000, plant_pt 5000,
+  plant_mt 200000), passed as `-G`. It is recorded as `max_intron` in
+  `genetic_code.json`: written by `MINIPROT_CDS` for single-table
+  targets, and by C9 (new required `--max-intron` argument) for the
+  `animal_mt` trial. Rule 16 pick: `genetic_code.json`, because it is
+  already MINIPROT_CDS's published provenance file.
+- §5.1: unit tests added to `scripts/tests/test_annotation_gff.py`
+  (rpl2 shape at both bridge identities, strand, intron nesting, contigs,
+  exon-overlap merge, transitive merge, adjacent exons, tie order,
+  IR copies, a randomised check of the sweep against `exons_overlap`, and
+  C5/C8 agreement). Existing C5/C8/C9 tests updated for the new `strand`
+  and `--max-intron` inputs. 293 tests in the touched and neighbouring
+  modules pass.
+- §5.3: `plant_pt/annotation_bounds.json` gains `ir_pair_genes`;
+  `assertions.sh` asserts each has >= 2 mRNA features. Syntax-checked
+  only.
+- §6: spec stage 12, C5 and C8 rows updated; new §9 item 13 for the
+  intron cap.
+- todo.md: barcode `length % 3` item added.
+
+### Verification (2026-10-23, workstation)
+
+- flake8 clean (`scripts/tests/test_annotation_gff.py` had been saved
+  with CRLF line endings, which flake8 flagged as E303; normalised to
+  LF). `scripts/pytest.sh`: 1,024 tests pass, 100 % branch coverage on
+  every module including `annotation_gff.py`, `annotate_summary.py`,
+  `validate_barcodes.py` and `select_genetic_code.py`.
+- §5.2: `nextflow run . -profile stub -stub-run` passes (51 tasks, 0
+  failed). Note: Nextflow 26.10.3 on this machine rejects `nextflow.config`
+  under its default syntax parser (`if` at line 20, also on main); the run
+  used `NXF_SYNTAX_PARSER=v1`.
+- §5.3: `-profile integration` was run for `INT-PLANT-01-pt` and
+  `INT-ANIMAL-01` (bundle `v2026.10_1`), with outputs compared to the
+  2026-10-13 run (bundle `v2026.09_1`). Because the bundle changed, the
+  clustering effect was isolated by running old (main) and new clustering
+  on the same `cds.gff`. `INT-PLANT-01-mt` was not re-run: old and new
+  clustering give identical winners on its existing `cds.gff`, and its
+  cap is unchanged (200,000).
+  - **Barcodes (contractual):** `INT-PLANT-01-pt` `validation.tsv` is
+    identical to the baseline (six loci, all `pass`, same coordinates and
+    identities). `INT-ANIMAL-01` runs to `status: ok`, 13 CDS agreed with
+    MITOS2, 0 coordinate conflicts, completeness 1.0 (the baseline's
+    assembly contigs are numbered differently, so a row-by-row diff is
+    not meaningful).
+  - **`INT-PLANT-01-pt` annotation:** `rpl2` 1 -> 2, as expected;
+    `ndhB`, `rps7`, `rpl23`, `ycf2` keep 2 copies (the new
+    `ir_pair_genes` assertion holds). Other count changes in the full run
+    (`cemA` 2->1, `ycf3` 2->1, `rpl32` 5->4) come from the bundle change
+    (task 64 panel fixes), not this task.
+  - Intron cap alone fixes the bridge: old clustering on the `-G 5000`
+    output already gives two `rpl2` copies. With the old bundle and
+    `-G 5000`, `rps19` additionally went 1 -> 3 (two IR-copy hits, at 110,954
+    and 130,072, at the same offsets as the `rpl2` IR copies; they were
+    absent from the `-G 200000` result, cause not investigated), and `petN`/`psaC` moved by 3 and 6 bp
+    (non-barcode genes; miniprot's chaining changes slightly with `-G`).
+  - **Deviation from expectation:** the strand split also exposes
+    low-identity antisense hits that span clustering used to hide behind
+    the real locus. `INT-ANIMAL-01` publishes a second `ND6` mRNA on the
+    opposite strand (identity 0.24, `qcovhsp` 23) where the brief expected
+    no change; `INT-PLANT-01-pt` `rpl32` gains one 0.61-identity antisense
+    feature on the old-bundle `cds.gff` (3 -> 4 on the new one). No
+    barcode locus is affected and no crosscheck conflict arises. Not
+    fixed here; see tasks/todo.md.
+- §2.3 frameshift diagnosis (miniprot `cg:Z:` `F`/`G` ops located on the
+  winning `-G 5000` hit; ~62 nt around each site aligned to
+  `NC_018117.1`; `atpF`, `rpoC1`, `ndhB` (both IR copies), `clpP` and the
+  six barcode genes; 41 sites): **40 are single-base deletions in the
+  assembly relative to the reference** (the reference has an extra base,
+  nearly all in homopolymers of 3-9 bases; e.g. `atpF` A7 vs A8, `rbcL` G5
+  vs G6, `atpB` T9 vs T10). One (`rpoC1` `2F`, assembly 21,250-21,251) has
+  an assembly identical to the reference: an alignment artifact, but it
+  sits 59 nt from an exon edge, not at a splice junction. `atpF`'s
+  frameshift, 14 nt before its junction, is a real assembly indel and not a
+  junction misplacement. So no splice-junction artifacts were found, the
+  confidence score is doing its job, and no Annotation todo item was added
+  for phase-based translation. Finding recorded in spec §9 item 6. The
+  `length % 3` barcode todo is in tasks/todo.md.
+
+### Notes for later
+
+- Weak antisense hits newly published: addressed by §8.
+
+### §8 implementation (2026-10-23)
+
+`_drop_opposite_strand` in `bin/annotation_gff.py`, called from
+`cluster_loci`; five new tests, 100 % branch coverage, flake8 clean.
+Old-versus-new comparison on the saved `cds.gff` of each fixture
+(pre-§8 against §8 clustering):
+
+- `INT-PLANT-01-pt` (and the `mp/` variants): only the `rpl32` + 0.612
+  antisense feature goes (88 to 87). `rpl2` and the IR pairs are unchanged.
+- `INT-ANIMAL-01`: 40 to 39. The feature dropped is an `ND2` on `-`
+  (identity 0.251, 6790-16640), overlapping the real `ND2` (+, 0.714).
+  This one was not in §8.1.
+- **The `ND6` antisense hit is not removed.** It is `MP008600`, `-`,
+  identity 0.2386, exons 8377-8707 and 9548-9738, against the real `ND6`
+  (+, 0.6585) at 9866-10355. They are 128 nt apart, with no exon and no
+  span overlap, so §8.2 cannot drop it. §8.1 was wrong to call it
+  overlapping. On main it was absorbed only because another `ND6`
+  hit (`MP008604`, +, 3280-10327, identity 0.32) spans both under span
+  clustering. So `INT-ANIMAL-01` still publishes two `ND6` features with
+  §8 as briefed. The §8.4 `INT-ANIMAL-01` re-run was not done, as the
+  comparison already shows `ND6` unresolved.
+
+No rule that depends only on overlap separates this `ND6` from a
+legitimate second locus.
+
+**Decision (2026-11-16):** accept it and close. The `ND6` hit is the
+aligner's real output, only weak; fixing it needs an identity threshold
+(spec §5.1) and its own brief. The todo item is narrowed to it. The
+`INT-ANIMAL-01` re-run was not done: the comparison already gives its
+result (one feature fewer, the `ND2` antisense), and barcodes are
+`COX1`/`CYTB`, which the rule does not touch.
