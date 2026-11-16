@@ -189,14 +189,14 @@ sections are unscheduled backlog.
 
 ### Annotation (`ANNOTATE` / C8)
 
-- (task 63, 2026-10-23) **Weak antisense hits are now published as
-  separate features.** Locus clustering splits on strand, so a
-  low-identity opposite-strand hit that span clustering used to hide
-  behind the real locus is now its own feature: `INT-ANIMAL-01` gains a
-  second `ND6` (identity 0.24, `qcovhsp` 23); `INT-PLANT-01-pt` gains an
-  `rpl32` antisense feature (0.61) on the 2026-10-13 `cds.gff`. Barcodes
-  are unaffected. Consider an antisense-suppression or per-gene identity
-  floor in C8, which needs its own brief and a look at task 39's rescue.
+- (task 63, 2026-11-16) **`INT-ANIMAL-01` publishes a weak second
+  `ND6`.** An antisense hit (`-`, identity 0.24, exons 8377-8707 and
+  9548-9738) sits 128 nt from the real `ND6` (+, 0.66) with no overlap,
+  so task 63's opposite-strand rule cannot drop it. Span clustering used
+  to hide it behind a wide `ND6` hit. Barcodes are unaffected. Removing
+  it needs an identity-based rule (a per-gene floor or a relative
+  identity test), which needs its own brief under spec §5.1 and a look
+  at task 39's rescue.
 
 - (task 39, 2026-09-01) **miniprot's `animal_mt` CDS calls over-extend
   across frameshifts, and that over-extension is what creates false

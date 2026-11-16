@@ -3,7 +3,7 @@
 **Phase:** P4b (plant annotation arms). Rolled out of task
 32_research_plastid_noncds.md §7.2 and §7.5.
 
-**Status:** in progress: §8 follow-up open; §1–§7 done. **No preconditions.** Independent of task
+**Status:** done (2026-11-16). **No preconditions.** Independent of task
 64_protein_panel_label_check.md and task 65_plastid_noncds_barrnap.md.
 Should land before task 66_plastid_map_structure.md, whose §3.3 makes
 the same clustering change in the map and should reuse this task's
@@ -414,8 +414,8 @@ coverage:
 
 - [x] §8.2 opposite-strand suppression in `cluster_loci`
 - [x] §8.3 unit tests; 100 % branch; flake8 clean
-- [ ] §8.4 fixture comparison and `INT-ANIMAL-01` run recorded in Outcomes
-- [ ] §8.4 spec C5/C8 rows updated; todo item removed
+- [x] §8.4 fixture comparison recorded in Outcomes (`INT-ANIMAL-01` run skipped, see Outcomes)
+- [x] §8.4 spec C5/C8 rows updated; todo item narrowed to `ND6`
 
 ## Outcomes
 
@@ -534,5 +534,12 @@ Old-versus-new comparison on the saved `cds.gff` of each fixture
   §8 as briefed. The §8.4 `INT-ANIMAL-01` re-run was not done, as the
   comparison already shows `ND6` unresolved.
 
-Needs a decision before the task can close: no rule that depends only on
-overlap separates this `ND6` from a legitimate second locus.
+No rule that depends only on overlap separates this `ND6` from a
+legitimate second locus.
+
+**Decision (2026-11-16):** accept it and close. The `ND6` hit is the
+aligner's real output, only weak; fixing it needs an identity threshold
+(spec §5.1) and its own brief. The todo item is narrowed to it. The
+`INT-ANIMAL-01` re-run was not done: the comparison already gives its
+result (one feature fewer, the `ND2` antisense), and barcodes are
+`COX1`/`CYTB`, which the rule does not touch.
