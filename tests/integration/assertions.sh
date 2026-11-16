@@ -1421,6 +1421,45 @@ if [[ -s "$plant_mt_summary" ]]; then
     fi
 fi
 
+# One gene, one locus (task 77): no two CDS features with the same
+# Name= overlap on the same contig and strand. Holds for any genome.
+for sample in "${SAMPLES[@]}"; do
+    gff="$OUTDIR/$sample/annotation/${sample}.gff"
+    [[ -s "$gff" ]] || continue
+    dup=$(awk -F'\t' '
+        function attr(s, k,   m) {
+            if (match(s, "(^|;)" k "=[^;]*")) {
+                m = substr(s, RSTART, RLENGTH)
+                sub(/^;?[^=]*=/, "", m)
+                return m
+            }
+            return ""
+        }
+        $3 == "mRNA" {
+            key[attr($9, "ID")] = attr($9, "Name") "|" $1 "|" $7
+        }
+        $3 == "CDS" {
+            p = attr($9, "Parent")
+            if (!(p in key) || key[p] ~ /^\|/) next
+            n++; k[n] = key[p]; par[n] = p; s[n] = $4; e[n] = $5
+        }
+        END {
+            for (i = 1; i <= n; i++)
+                for (j = i + 1; j <= n; j++)
+                    if (k[i] == k[j] && par[i] != par[j] \
+                        && s[i] <= e[j] && s[j] <= e[i]) {
+                        print k[i] " " par[i] " " par[j]
+                        exit
+                    }
+        }' "$gff")
+    if [[ -n "$dup" ]]; then
+        echo "FAIL: $sample has overlapping CDS features with one Name= ($dup)"
+        FAILED=1
+    else
+        echo "OK:   $sample has no same-Name overlapping CDS features"
+    fi
+done
+
 # ORGANELLE_MAP is real (task 44). Every assembling sample gets an
 # inline SVG with at least one annotated, tooltip-carrying feature.
 for sample in "${ASSEMBLING_SAMPLES[@]}"; do
