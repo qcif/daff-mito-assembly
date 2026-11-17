@@ -1,9 +1,19 @@
 {
-  "_comment": "Re-baselined by task 39, which rescues annotator-only CDS calls into the merged GFF. Measured on INT-ANIMAL-01: CDS 13 (9 miniprot + 4 rescued: ATP8, ND3, ND4L, ND6), tRNA 20, rRNA 2, 0 cds_crosscheck conflicts, protein_coding_completeness 1.0. Task 38's prior baseline was CDS 9. required_protein_coding asserts the genes are reported *found* (absent from protein_coding_genes_missing) rather than present in cds_rescued, so it stays valid if miniprot itself later calls them — the floors above cannot catch a silent regression to 'ATP8 missing'.",
+  "_comment": "Re-baselined by task 39, which rescues annotator-only CDS calls into the merged GFF. Measured on INT-ANIMAL-01: CDS 13 (9 miniprot + 4 rescued: ATP8, ND3, ND4L, ND6), tRNA 20, rRNA 2, 0 cds_crosscheck conflicts, protein_coding_completeness 1.0. Task 38's prior baseline was CDS 9. required_protein_coding asserts the genes are reported *found* (absent from protein_coding_genes_missing) rather than present in cds_rescued, so it stays valid if miniprot itself later calls them \u2014 the floors above cannot catch a silent regression to 'ATP8 missing'.",
   "min_cds": 13,
   "min_trna": 20,
   "min_rrna": 2,
-  "required_genes": ["COX1", "CYTB"],
-  "required_protein_coding": ["ATP8", "ND3", "ND4L", "ND6"],
-  "max_cds_crosscheck_conflicts": 0
+  "required_genes": [
+    "COX1",
+    "CYTB"
+  ],
+  "required_protein_coding": [
+    "ATP8",
+    "ND3",
+    "ND4L",
+    "ND6"
+  ],
+  "max_cds_crosscheck_conflicts": 0,
+  "single_copy": true,
+  "_comment_single_copy": "Set by task 78. Animal mitochondrial genomes carry one copy of each gene (biology, not fixture-tuned), so each canonical gene has at most one mRNA feature in the annotation GFF; weaker loci are recorded in annotation_summary.json's secondary_loci instead."
 }

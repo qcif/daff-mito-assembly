@@ -25,7 +25,10 @@ commonly maps to the same genomic locus. Features are clustered by
 gene symbol and genomic overlap; the highest-identity feature in each
 cluster is the locus's candidate. Non-overlapping clusters for the
 same gene are genuine distinct loci (e.g. a plastid gene inside the
-inverted repeat) and are never collapsed.
+inverted repeat) and are never collapsed, unless the target is
+single-copy (``--single-copy``): then only the best locus per gene is a
+candidate, the same primary ``ANNOTATE`` (C8) annotates, so a barcode
+is always cut from an annotated feature.
 
 **CIGAR-aware translation.** A real ONT-derived assembly routinely
 carries a single-base indel error somewhere inside an otherwise
@@ -55,7 +58,12 @@ import re
 import sys
 from pathlib import Path
 
-from annotation_gff import build_alias_index, canonicalise, cluster_loci
+from annotation_gff import (
+    build_alias_index,
+    canonicalise,
+    cluster_loci,
+    split_single_copy,
+)
 from Bio import SeqIO
 from Bio.Seq import Seq
 
@@ -169,12 +177,18 @@ def parse_gff(path: Path) -> list:
     return [rec for rec in mrna.values() if rec['cds']]
 
 
-def cluster_by_locus(records: list, alias_index: dict) -> dict:
+def cluster_by_locus(
+    records: list, alias_index: dict, single_copy: bool = False,
+) -> dict:
     """One highest-identity winner per gene locus (see
     ``annotation_gff.cluster_loci``), keyed on the canonical gene
-    symbol."""
-    return cluster_loci(
+    symbol. On a single-copy target only each gene's primary locus is
+    kept (``annotation_gff.split_single_copy``)."""
+    winners_by_gene = cluster_loci(
         records, lambda r: canonicalise(r['gene'], alias_index))
+    if single_copy:
+        winners_by_gene, _secondaries = split_single_copy(winners_by_gene)
+    return winners_by_gene
 
 
 def extract_cds_seq(sequences: dict, feature: dict):
@@ -480,7 +494,7 @@ def build_partial_coords_line(feature: dict, start: int, end: int) -> str:
 def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
         locus_panel: Path, gene_sets_path: Path, tables: list,
         min_identity: float, out_fasta: Path, out_coords: Path, out_tsv: Path,
-        partial_min_nt: int = 0) -> None:
+        partial_min_nt: int = 0, single_copy: bool = False) -> None:
     loci = json.loads(locus_panel.read_text())[assembly_target]
 
     sequences = {
@@ -490,7 +504,7 @@ def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
         assembly_target]
     alias_index = build_alias_index(gene_set)
     records = parse_gff(cds_gff)
-    winners_by_gene = cluster_by_locus(records, alias_index)
+    winners_by_gene = cluster_by_locus(records, alias_index, single_copy)
 
     tsv_rows = []
     fasta_lines = []
@@ -601,6 +615,9 @@ def main() -> int:
                         'as a labelled partial when an otherwise-good '
                         'locus fails only on an internal stop; 0 '
                         'disables the rescue (task 51 §3.4)')
+    p.add_argument('--single-copy', action='store_true',
+                   help='Target genome carries one copy of each gene: '
+                        'only the best locus per gene is validated')
     p.add_argument('--out-fasta', type=Path, required=True)
     p.add_argument('--out-coords', type=Path, required=True)
     p.add_argument('--out-tsv', type=Path, required=True)
@@ -612,6 +629,7 @@ def main() -> int:
         args.locus_panel, args.gene_sets, tables, args.min_identity,
         args.out_fasta, args.out_coords, args.out_tsv,
         partial_min_nt=args.partial_min_nt,
+        single_copy=args.single_copy,
     )
     return 0
 

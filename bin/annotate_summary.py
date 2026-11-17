@@ -28,6 +28,12 @@ highest-identity hit per cluster is emitted (mirroring
 for the same gene are genuine distinct loci (inverted-repeat
 duplication, plant-mt repeats) and are never collapsed.
 
+**Single-copy targets** (``--single-copy``, ``animal_mt``) carry one
+copy of each gene, so only the best locus per gene is annotated. Every
+other locus is a *secondary*: left out of the GFF and recorded in
+``secondary_loci`` with the primary it lost to. ``secondary_loci`` is
+``null`` when the rule does not apply.
+
 **MITOS2's own protein-coding calls are compared against the
 ``cds.gff`` winners as an independent cross-check (``cds_crosscheck``)
 and normally discarded** — emitting both would let the report show a
@@ -59,6 +65,7 @@ from annotation_gff import (
     canonicalise,
     cluster_loci,
     normalise_gene_symbol,
+    split_single_copy,
 )
 
 GFF_COLUMNS = [
@@ -72,7 +79,9 @@ STATUS_ANNOTATOR_FAILED = "annotator_failed"
 STATUS_OK = "ok"
 STATUS_NO_FEATURES = "no_features"
 
-SCHEMA = "wf5/annotation-summary/v3"
+SCHEMA = "wf5/annotation-summary/v5"
+
+SECONDARY_REASON_SINGLE_COPY = "single_copy_gene"
 
 MINIPROT_VERSION = "0.18"
 MITOS_VERSION = "2.1.10"
@@ -222,6 +231,7 @@ def parse_cds_gff(path: Path) -> list:
                     "seqid": record["seqid"],
                     "strand": record["strand"],
                     "gene": gene,
+                    "raw_label": protein_id,
                     "identity": float(attrs.get("Identity", 0.0)),
                     "mrna_line": line,
                     "cds_lines": [],
@@ -249,6 +259,28 @@ def cluster_cds_by_gene(records: list, alias_index: dict) -> dict:
             winner["mrna_line"] = (
                 winner["mrna_line"].rstrip(";") + f";Name={gene}")
     return winners_by_gene
+
+
+def secondary_locus_entries(secondaries: list) -> list:
+    """``secondary_loci`` rows for ``annotation_summary.json``, from
+    ``annotation_gff.split_single_copy``'s ``(gene, secondary,
+    primary)`` triples."""
+    return [
+        {
+            "gene": gene,
+            "seqid": rec["seqid"],
+            "strand": rec["strand"],
+            "start": rec["start"],
+            "end": rec["end"],
+            "exons": [list(exon) for exon in sorted(rec["cds"])],
+            "identity": rec["identity"],
+            "mrna_id": rec["mrna_id"],
+            "raw_label": rec["raw_label"],
+            "primary_mrna_id": primary["mrna_id"],
+            "reason": SECONDARY_REASON_SINGLE_COPY,
+        }
+        for gene, rec, primary in secondaries
+    ]
 
 
 # ── MITOS2 result.gff parsing ───────────────────────────────────────
@@ -687,7 +719,7 @@ def run(
     cds_gff: Path, sample_id: str, assembly_target: str,
     gene_sets_path: Path, mitos_dir, genetic_code_annotate,
     genetic_code_cds, reference_data, annotator_exit, out_gff: Path,
-    out_summary: Path, barrnap_gff=None,
+    out_summary: Path, barrnap_gff=None, single_copy: bool = False,
 ) -> None:
     gene_sets = json.loads(gene_sets_path.read_text())["sets"]
     gene_set = gene_sets.get(assembly_target)
@@ -718,6 +750,7 @@ def run(
             "protein_coding_genes_missing": None,
             "cds_crosscheck": None,
             "cds_rescued": None,
+            "secondary_loci": None,
             "non_cds_known_gaps": None,
             "non_cds_unnormalised": None,
             "non_cds_completeness": None,
@@ -729,6 +762,10 @@ def run(
     alias_index = build_alias_index(gene_set) if gene_set else {}
     records = parse_cds_gff(cds_gff)
     winners_by_gene = cluster_cds_by_gene(records, alias_index)
+    secondary_loci = None
+    if single_copy:
+        winners_by_gene, secondaries = split_single_copy(winners_by_gene)
+        secondary_loci = secondary_locus_entries(secondaries)
     n_cds = sum(len(w) for w in winners_by_gene.values())
 
     non_cds = []
@@ -853,6 +890,7 @@ def run(
         "protein_coding_genes_missing": missing,
         "cds_crosscheck": crosscheck,
         "cds_rescued": cds_rescued,
+        "secondary_loci": secondary_loci,
         "non_cds_known_gaps": KNOWN_GAPS_BY_TOOL.get(non_cds_source),
         "non_cds_unnormalised": n_unnormalised,
         "non_cds_completeness": completeness_non_cds,
@@ -887,6 +925,11 @@ def main() -> int:
         "--annotator-exit", type=int, default=None,
         help="Non-CDS annotator's process exit code, e.g. MITOS2's "
              "$MITOS_EXIT — omitted when no annotator was configured")
+    p.add_argument(
+        "--single-copy", action="store_true",
+        help="Target genome carries one copy of each gene: annotate "
+             "only the best locus per gene and record the rest in "
+             "secondary_loci")
     p.add_argument("--out-gff", type=Path, required=True)
     p.add_argument("--out-summary", type=Path, required=True)
     args = p.parse_args()
@@ -906,6 +949,7 @@ def main() -> int:
         args.gene_sets, args.mitos_dir, genetic_code_annotate,
         genetic_code_cds, reference_data, args.annotator_exit,
         args.out_gff, args.out_summary, barrnap_gff=args.barrnap_gff,
+        single_copy=args.single_copy,
     )
     return 0
 

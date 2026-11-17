@@ -35,6 +35,8 @@ Cases (task 31 §5, numbered to match):
      type (task 41 §5.6).
  21. Rescue of annotator-only CDS calls and its four guards
      (task 39 §2/§6) — see TestRescueAnnotatorOnly.
+ 22. Single-copy targets: one locus per gene, the rest recorded in
+     secondary_loci (task 78) — see TestSingleCopy.
 
 Plus parser/helper edge-case branches for 100% branch coverage per
 CONSTITUTION rule 14.
@@ -163,14 +165,14 @@ class RunHelper(unittest.TestCase):
     def run_c8(self, cds_gff, mitos_dir=None, assembly_target="animal_mt",
                genetic_code_annotate=None, genetic_code_cds=None,
                reference_data=None, annotator_exit=None,
-               sample_id="SAMPLE-01", barrnap_gff=None):
+               sample_id="SAMPLE-01", barrnap_gff=None, single_copy=False):
         out_gff = self.dir / "out.gff"
         out_summary = self.dir / "out.summary.json"
         asum.run(
             cds_gff, sample_id, assembly_target, self.gene_sets_path,
             mitos_dir, genetic_code_annotate, genetic_code_cds,
             reference_data, annotator_exit, out_gff, out_summary,
-            barrnap_gff=barrnap_gff,
+            barrnap_gff=barrnap_gff, single_copy=single_copy,
         )
         summary = json.loads(out_summary.read_text())
         gff_text = out_gff.read_text()
@@ -1132,7 +1134,7 @@ class TestBarrnapSummary(BarrnapHelper):
     def test_schema_version(self):
         summary, _ = self.run_barrnap(
             [barrnap_trna_row("Leu", "caa", 10, 80)])
-        self.assertEqual(summary["$schema"], "wf5/annotation-summary/v3")
+        self.assertEqual(summary["$schema"], "wf5/annotation-summary/v5")
 
     def test_seqid_passes_through_unchanged(self):
         _, gff_text = self.run_barrnap(
@@ -1159,6 +1161,88 @@ class TestBarrnapSummary(BarrnapHelper):
 
         self.assertEqual(cds_lines(without), cds_lines(with_barrnap))
         self.assertEqual(len(cds_lines(with_barrnap)), 4)
+
+
+class TestSingleCopy(RunHelper):
+    """Case 22 — a single-copy target keeps one locus per gene."""
+
+    ROWS = [
+        ("COX1", "contig_1", 100, 400, "+", 0.9),
+        ("ATP8", "contig_1", 500, 560, "-", 0.62),
+        ("ATP8", "contig_1", 900, 960, "+", 0.33),
+    ]
+
+    def test_secondary_left_out_of_gff_and_recorded(self):
+        summary, gff_text = self.run_c8(
+            self.write_cds_gff(self.ROWS), single_copy=True)
+        mrna_ids = [
+            line.split("\t")[8].split(";")[0]
+            for line in gff_text.splitlines()
+            if "\tmRNA\t" in line
+        ]
+        self.assertEqual(mrna_ids, ["ID=MP000001", "ID=MP000002"])
+        self.assertEqual(summary["feature_counts"]["CDS"], 2)
+        self.assertEqual(summary["cds_source"]["miniprot"], 2)
+        self.assertEqual(summary["secondary_loci"], [{
+            "gene": "ATP8",
+            "seqid": "contig_1",
+            "strand": "+",
+            "start": 900,
+            "end": 960,
+            "exons": [[900, 960]],
+            "identity": 0.33,
+            "mrna_id": "MP000003",
+            "raw_label": "NC_000001.1_ATP8",
+            "primary_mrna_id": "MP000002",
+            "reason": "single_copy_gene",
+        }])
+
+    def test_primary_is_independent_of_input_order(self):
+        summary, _gff = self.run_c8(
+            self.write_cds_gff(list(reversed(self.ROWS))), single_copy=True)
+        (secondary,) = summary["secondary_loci"]
+        self.assertEqual(secondary["identity"], 0.33)
+
+    def test_secondary_counts_once_in_completeness(self):
+        summary, _gff = self.run_c8(
+            self.write_cds_gff([
+                ("COX1", "contig_1", 100, 400, "+", 0.9),
+                ("COX1", "contig_2", 100, 400, "+", 0.3),
+            ]),
+            single_copy=True)
+        self.assertAlmostEqual(
+            summary["protein_coding_completeness"], 1 / 6)
+        self.assertEqual(len(summary["secondary_loci"]), 1)
+        self.assertEqual(summary["contigs_annotated"], ["contig_1"])
+
+    def test_none_found_is_empty_list(self):
+        summary, _gff = self.run_c8(
+            self.write_cds_gff(self.ROWS[:2]), single_copy=True)
+        self.assertEqual(summary["secondary_loci"], [])
+
+    def test_rule_not_applied_is_null(self):
+        summary, gff_text = self.run_c8(self.write_cds_gff(self.ROWS))
+        self.assertIsNone(summary["secondary_loci"])
+        self.assertEqual(gff_text.count("\tmRNA\t"), 3)
+
+    def test_no_assembly_is_null(self):
+        empty = self.dir / "empty.gff"
+        empty.write_text("")
+        summary, _gff = self.run_c8(empty, single_copy=True)
+        self.assertIsNone(summary["secondary_loci"])
+
+    def test_secondary_never_blocks_a_rescue(self):
+        # MITOS2's COX2 has no miniprot counterpart and sits on the weak
+        # second ATP8 locus; with that locus secondary it is rescued.
+        mitos_dir = self.write_mitos_dir("contig_1", [
+            ("tRNA", "trnF(gaa)", 10, 80, "+"),
+            ("gene", "cox2", 900, 960, "+"),
+            ("exon", "cox2", 900, 960, "+"),
+        ])
+        summary, _gff = self.run_c8(
+            self.write_cds_gff(self.ROWS), mitos_dir=mitos_dir,
+            single_copy=True)
+        self.assertEqual(summary["cds_rescued"], ["COX2"])
 
 
 class TestUnknownAssemblyTarget(RunHelper):
@@ -1298,6 +1382,32 @@ class TestExitCodeZero(unittest.TestCase):
             self.assertEqual(rc, 0)
             summary = json.loads(out_summary.read_text())
             self.assertEqual(summary["status"], "no_assembly")
+
+    def test_main_single_copy_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            gene_sets_path = d / "gene_sets.json"
+            gene_sets_path.write_text(json.dumps(GENE_SETS))
+            cds_gff = d / "cds.gff"
+            cds_gff.write_text(cds_gff_text([
+                ("COX1", "contig_1", 100, 400, "+", 0.9),
+                ("COX1", "contig_1", 900, 1200, "+", 0.3),
+            ]))
+            out_summary = d / "out.summary.json"
+            rc = self._run_main([
+                "--cds-gff", str(cds_gff),
+                "--sample-id", "S1",
+                "--assembly-target", "animal_mt",
+                "--gene-sets", str(gene_sets_path),
+                "--single-copy",
+                "--out-gff", str(d / "out.gff"),
+                "--out-summary", str(out_summary),
+            ])
+            self.assertEqual(rc, 0)
+            summary = json.loads(out_summary.read_text())
+            self.assertEqual(
+                [s["mrna_id"] for s in summary["secondary_loci"]],
+                ["MP000002"])
 
 
 def _cds_rec(gene, seqid, start, end, identity, strand="+"):

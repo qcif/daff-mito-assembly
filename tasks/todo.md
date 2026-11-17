@@ -189,10 +189,6 @@ sections are unscheduled backlog.
 
 ### Annotation (`ANNOTATE` / C8)
 
-- (task 63, 2026-11-16) **`INT-ANIMAL-01` publishes a weak second
-  `ND6`** (and `ATP8`, `ND2`, `ND4L` second loci). Briefed as task
-  78_single_copy_secondary_loci.md; remove this item when it lands.
-
 - (task 39, 2026-09-01) **miniprot's `animal_mt` CDS calls over-extend
   across frameshifts, and that over-extension is what creates false
   positional collisions with neighbouring genes.** On `INT-ANIMAL-01`

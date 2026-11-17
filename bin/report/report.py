@@ -996,6 +996,7 @@ def assembly_view(metadata: dict) -> dict:
         'cds_only': _is_plant_mt_cds_only(annotation),
         'known_gaps': annotation.get('non_cds_known_gaps') or [],
         'annotator_failed': annotation.get('status') == 'annotator_failed',
+        'n_secondary_loci': len(annotation.get('secondary_loci') or []),
     }
 
 

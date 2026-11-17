@@ -22,6 +22,7 @@ per-organelle within a single sample.
 | Primary barcodes | rbcL, matK, trnH-psbA, ndhF, atpB | rarely used for barcoding | COX1, CYTB, 12S, 16S |
 | Annotation strategy | broad miniprot CDS pass; **decided:** broad miniprot CDS pass + barrnap for tRNA/rRNA (known gaps recorded in the summary — [§8 item 3](07-open-questions.md#8-remaining-open-questions)) | broad miniprot CDS pass; tRNA/rRNA **TBD**, complicated by NUPTs ([§8 item 3](07-open-questions.md#8-remaining-open-questions)) — ships `ok_cds_only` | **decided (MVP arm):** broad miniprot CDS pass + MITOS2 for tRNA/rRNA |
 | BLAST validation DB | RefSeq plastid | RefSeq plant mitochondrion | RefSeq metazoan mitochondrion |
+| Gene copy number | multi-copy: genes in the inverted repeat appear twice | multi-copy: large repeats, trans-spliced `nad1` | **single-copy** (`params.annotate.animal_mt.single_copy`, §3.9) |
 | Assembly pitfall | inverted repeat collapses or branches ambiguously — canonical quadripartite form not guaranteed (canonicalised post-assembly per §3.6) | metaFlye emits multiple alternative isoforms; no canonical form | should close cleanly as one circle; verify circularity; can close as a tandem duplicate, collapsed by C13 (§3.8) |
 
 The lower bounds of "Typical size" feed `params.expected_target_size` (`min_bp` / `max_bp`, provisional) and the partial-recovery flag: a target shorter than `params.partial_recovery_min_fraction` (default 0.8) of its `min_bp` is a partial recovery (task 69_partial_recovery_flag.md). `plant_mt` has no upper bound (`max_bp` null).
@@ -463,3 +464,38 @@ C4, and `plant_mt` has genuine large repeats that must not be collapsed. The
 collapse is recorded in `rotation.json` (`tandem`) and shown on the Assembly
 tab. `unresolved` is a warning, since the sequence still may count genes
 twice. Detection never fails a sample.
+
+### 3.9 Single-copy genes on animal mitogenomes
+
+An animal mitochondrial genome carries one copy of each of its 13
+protein-coding genes. The broad `animal_mt` protein panel spans all of
+Metazoa, so miniprot also finds weak, distant alignments of a gene away
+from the real one. On `INT-ANIMAL-01` (task 78) `ATP8`, `ND2`, `ND4L`
+and `ND6` each had a second locus at identity 0.24–0.33 that overlapped
+nothing of its own gene, so locus clustering kept it.
+
+An identity cutoff cannot separate these safely: real `animal_mt` hits
+score only 0.4–0.8 against a phylogenetically broad panel, so any cutoff
+would sit close to real genes and be tuned on one fixture. Biology gives
+the rule instead: **on a single-copy genome, a gene has one locus.**
+`params.annotate.<target>.single_copy` (true for `animal_mt`, false for
+`plant_pt` and `plant_mt`) is passed to `ANNOTATE` (C8) and
+`EXTRACT_BARCODES` (C5). Both keep each gene's best locus as the
+primary, by the same `annotation_gff.split_single_copy`, so a barcode is
+always cut from the annotated feature. Every other locus is a
+**secondary**: not annotated, never a barcode, never counted toward
+completeness, and recorded in `annotation_summary.json`'s
+`secondary_loci` with its coordinates, identity and the primary it lost
+to ([principle 7](../CONSTITUTION.md), rule 18).
+
+A secondary is sometimes real: a gene split across two contigs, or a
+taxon with a genuine duplication. That is the known cost, and why
+secondaries are kept rather than deleted. The organelle map draws them in
+a hidden, distinctly styled group, and the report's "Show duplicates"
+switch reveals them ([§6a](06a-reports.md)).
+
+Plant targets are not single-copy. Plastid inverted-repeat genes
+(`rpl2`, `ndhB`, `rps7`, …), plant-mt repeats and trans-spliced `nad1`
+give real multi-copy genes, so the rule would delete genuine copies. A
+per-gene single-copy list for plastids is possible with the same
+machinery but is out of scope here.

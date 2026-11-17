@@ -30,6 +30,9 @@ Cases:
      labels through the remap and drops boundary-spanning features.
  12. (task 54 §5.3) legend/label containment — every legend and label
      text position lies within the rendered viewBox.
+ 13. (task 78) secondary loci: drawn in a hidden, distinctly styled
+     group with an explanatory tooltip and no barcode label; no group
+     when the summary has no key, null or [].
 """
 
 import importlib.util
@@ -515,7 +518,7 @@ class BuildPanelsAndRunTests(unittest.TestCase):
             },
         }))
         panels = om.build_panels(gff, None, metadata)
-        labels = [label for label, _, _ in panels]
+        labels = [label for label, *_ in panels]
         self.assertEqual(labels, ['path1', 'path2'])
 
     def test_single_panel_without_plastid_metadata(self):
@@ -525,7 +528,7 @@ class BuildPanelsAndRunTests(unittest.TestCase):
             'contigs': [{'contig_id': 'contig_1', 'length_bp': 500}],
         }))
         panels = om.build_panels(gff, None, metadata)
-        self.assertEqual([label for label, _, _ in panels], ['path1'])
+        self.assertEqual([label for label, *_ in panels], ['path1'])
 
     def test_run_writes_empty_file_when_length_unknown(self):
         gff = _write(self.tmp, "empty.gff", "##gff-version 3\n")
@@ -591,12 +594,12 @@ class RenderSvgGeometryTests(unittest.TestCase):
         # A feature spanning more than half the genome exercises the
         # large-arc branch of _wedge_path.
         loci = [self._locus(1, 9000)]
-        svg = om.render_svg([('path1', loci, 10000)])
+        svg = om.render_svg([('path1', loci, 10000, [])])
         self.assertIn('<svg', svg)
 
     def test_minimum_wedge_width_applied_to_tiny_feature(self):
         loci = [self._locus(1, 2)]
-        svg = om.render_svg([('path1', loci, 1000000)])
+        svg = om.render_svg([('path1', loci, 1000000, [])])
         self.assertIn('<path', svg)
 
     def test_minus_strand_uses_inner_ring(self):
@@ -627,7 +630,7 @@ class RenderSvgGeometryTests(unittest.TestCase):
 
     def test_unknown_kind_uses_default_colour(self):
         loci = [self._locus(1, 10, kind='mystery')]
-        svg = om.render_svg([('path1', loci, 1000)])
+        svg = om.render_svg([('path1', loci, 1000, [])])
         self.assertIn(om.DEFAULT_COLOUR, svg)
 
 
@@ -692,7 +695,7 @@ class LegendTextContainmentTests(unittest.TestCase):
             'pident': None, 'qcovhsp': None, 'bitscore': None,
             'alt_genes': [], 'is_barcode': False,
         }]
-        svg = om.render_svg([('path1', loci, 1000)])
+        svg = om.render_svg([('path1', loci, 1000, [])])
         vb = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg)
         width, height = float(vb.group(1)), float(vb.group(2))
         for x, y, fs in self._text_positions(svg):
@@ -714,7 +717,7 @@ class LegendTextContainmentTests(unittest.TestCase):
                 'pident': 90.0, 'qcovhsp': 90.0, 'bitscore': 100.0,
                 'alt_genes': [], 'is_barcode': True,
             })
-        svg = om.render_svg([('path1', loci, length)])
+        svg = om.render_svg([('path1', loci, length, [])])
         vb = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg)
         width, height = float(vb.group(1)), float(vb.group(2))
         for x, y, fs in self._text_positions(svg):
@@ -722,6 +725,126 @@ class LegendTextContainmentTests(unittest.TestCase):
             self.assertGreaterEqual(y, 0)
             self.assertLessEqual(x, width)
             self.assertGreaterEqual(x, 0)
+
+
+class SecondaryLociTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.gff = _write(self.tmp, "a.gff", (
+            "contig_1\tminiprot\tmRNA\t4976\t5465\t.\t-\t.\t"
+            "ID=MP1;Identity=0.6600;Target=NC_1_ND6 1 30;Name=ND6\n"
+            "contig_1\tminiprot\tCDS\t4976\t5465\t.\t-\t0\tParent=MP1\n"
+            "contig_1\tminiprot\tmRNA\t100\t900\t.\t+\t.\t"
+            "ID=MP2;Identity=0.9000;Target=NC_1_COX1 1 30;Name=COX1\n"
+            "contig_1\tminiprot\tCDS\t100\t900\t.\t+\t0\tParent=MP2\n"
+        ))
+        self.panel = _write(
+            self.tmp, "panel.json",
+            json.dumps({"animal_mt": ["COX1", "ND6"]}))
+        self.metadata = _write(
+            self.tmp, "bin_metadata.json", json.dumps({
+                'contigs_selected': ['contig_1'],
+                'contigs': [{'contig_id': 'contig_1', 'length_bp': 16000}],
+            }))
+
+    def _secondary(self, **overrides):
+        row = {
+            "gene": "ND6", "seqid": "contig_1", "strand": "+",
+            "start": 5593, "end": 6954, "exons": [[5593, 6954]],
+            "identity": 0.24, "mrna_id": "MP9", "raw_label": "NC_2_ND6",
+            "primary_mrna_id": "MP1", "reason": "single_copy_gene",
+        }
+        row.update(overrides)
+        return row
+
+    def _render(self, summary):
+        summary_path = None
+        if summary is not None:
+            summary_path = _write(
+                self.tmp, "summary.json", json.dumps(summary))
+        out = self.tmp / "out.svg"
+        om.run(
+            self.gff, summary_path, self.metadata, out, self.panel,
+            "animal_mt")
+        return out.read_text()
+
+    def _group(self, svg):
+        match = re.search(
+            r'<g class="secondary-loci"[^>]*>(.*?</g>)</g>', svg, re.S)
+        self.assertIsNotNone(match)
+        return match.group(0)
+
+    def test_group_hidden_by_default(self):
+        svg = self._render({"secondary_loci": [self._secondary()]})
+        self.assertIn('<g class="secondary-loci" display="none">', svg)
+
+    def test_distinct_style_and_no_barcode_label(self):
+        svg = self._render({"secondary_loci": [self._secondary()]})
+        group = self._group(svg)
+        self.assertIn('class="secondary-locus"', group)
+        self.assertIn('stroke-dasharray=', group)
+        self.assertIn('fill-opacity=', group)
+        self.assertNotIn('data-barcode', group)
+        self.assertEqual(svg.count('data-barcode-label="ND6"'), 1)
+
+    def test_tooltip_names_gene_identity_and_primary(self):
+        svg = self._render({"secondary_loci": [self._secondary()]})
+        title = re.search(r'<title>(Secondary hit[^<]*)</title>', svg)
+        self.assertEqual(title.group(1), (
+            "Secondary hit for ND6, identity 0.24.\n"
+            "contig_1:5,593-6,954 (+)\n"
+            "The annotated ND6 is at 4,976-5,465 (identity 0.66).\n"
+            + om.SECONDARY_NOTE))
+
+    def test_tooltip_without_identity_or_primary(self):
+        svg = self._render({"secondary_loci": [self._secondary(
+            identity=None, primary_mrna_id="gone")]})
+        title = re.search(r'<title>(Secondary hit[^<]*)</title>', svg)
+        self.assertEqual(title.group(1), (
+            "Secondary hit for ND6.\n"
+            "contig_1:5,593-6,954 (+)\n" + om.SECONDARY_NOTE))
+
+    def test_primary_without_identity(self):
+        locus = {
+            "gene": "ATP8", "seqid": "c", "strand": "+", "start": 1,
+            "end": 9, "identity": 0.3,
+            "primary": {"start": 20, "end": 40, "identity": None},
+        }
+        self.assertIn(
+            "The annotated ATP8 is at 20-40.",
+            om._secondary_tooltip_text(locus))
+
+    def test_minus_strand_track_inside_inner_ring(self):
+        self.assertLess(
+            om._secondary_radii('-')[1],
+            om._ring_radii('-')[0])
+        self.assertGreater(
+            om._secondary_radii('+')[0],
+            om._ring_radii('+')[1])
+        svg = self._render({"secondary_loci": [
+            self._secondary(strand="-")]})
+        self._group(svg)
+
+    def test_no_group_without_secondaries(self):
+        for summary in (None, {}, {"secondary_loci": None},
+                        {"secondary_loci": []}):
+            with self.subTest(summary=summary):
+                svg = self._render(summary)
+                self.assertIn('<svg', svg)
+                self.assertNotIn('secondary-loci', svg)
+
+    def test_path2_panel_carries_secondaries(self):
+        metadata = _write(self.tmp, "bin_metadata.json", json.dumps({
+            'plastid_canonicalisation': {
+                'substitution_applied': True, 'path1_len': 16000,
+                'lsc_len': 9000, 'ir_len': 1000, 'ssc_len': 5000,
+            },
+        }))
+        summary = _write(self.tmp, "summary.json", json.dumps(
+            {"secondary_loci": [self._secondary()]}))
+        panels = om.build_panels(self.gff, summary, metadata)
+        self.assertEqual([len(p[3]) for p in panels], [1, 1])
 
 
 class MainTests(unittest.TestCase):

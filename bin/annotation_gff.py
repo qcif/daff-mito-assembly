@@ -76,6 +76,8 @@ def gene_symbol(attrs: dict) -> str:
 
 def parse_annotation_gff(path) -> list:
     """Parse mRNA + CDS rows into one record per CDS feature.
+    ``identity`` is miniprot's ``Identity=``, ``None`` on a feature
+    without one (a rescued MITOS2 call).
 
     Malformed lines are skipped, not fatal (CONSTITUTION principle 8).
     """
@@ -96,6 +98,7 @@ def parse_annotation_gff(path) -> list:
                 if not fid:
                     continue
                 try:
+                    identity = attrs.get("Identity")
                     features[fid] = {
                         "id": fid,
                         "gene": gene_symbol(attrs),
@@ -104,6 +107,9 @@ def parse_annotation_gff(path) -> list:
                         "strand": strand,
                         "start": int(start),
                         "end": int(end),
+                        "identity": (
+                            float(identity) if identity is not None
+                            else None),
                         "cds": [],
                     }
                 except ValueError:
@@ -199,6 +205,27 @@ def cluster_loci(records: list, gene_key) -> dict:
         kept.sort(key=lambda r: (r["seqid"], r["start"], r["end"]))
         winners_by_gene[gene] = kept
     return winners_by_gene
+
+
+def split_single_copy(winners_by_gene: dict) -> tuple:
+    """Keep one locus per gene on a single-copy genome.
+
+    The best winner of each gene (by ``_winner_key``, across contigs)
+    is the primary; every other winner is a secondary. Returns
+    ``(primaries_by_gene, secondaries)``: ``primaries_by_gene`` has the
+    shape ``cluster_loci`` returns, and ``secondaries`` is a list of
+    ``(gene, secondary, primary)`` sorted by gene and position.
+    """
+    primaries_by_gene = {}
+    secondaries = []
+    for gene, winners in winners_by_gene.items():
+        ranked = sorted(winners, key=_winner_key)
+        primary = ranked[0]
+        primaries_by_gene[gene] = [primary]
+        secondaries.extend((gene, rec, primary) for rec in ranked[1:])
+    secondaries.sort(key=lambda s: (
+        s[0], s[1]["seqid"], s[1]["start"], s[1]["end"]))
+    return primaries_by_gene, secondaries
 
 
 def _drop_opposite_strand(winners: list) -> list:

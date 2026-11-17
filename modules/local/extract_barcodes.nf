@@ -27,6 +27,7 @@ process EXTRACT_BARCODES {
 
     script:
     def codes = params.genetic_code_tables[meta.assembly_target].join(',')
+    def single_copy = params.annotate[meta.assembly_target].single_copy ? '--single-copy' : ''
     """
     validate_barcodes.py \\
         --cds-gff ${cds_gff} \\
@@ -37,6 +38,7 @@ process EXTRACT_BARCODES {
         --genetic-codes ${codes} \\
         --min-identity 60 \\
         --partial-min-nt ${params.barcode_partial_min_nt} \\
+        ${single_copy} \\
         --out-fasta barcodes.fasta \\
         --out-coords ${meta.sample_id}.coords.gff \\
         --out-tsv ${meta.sample_id}.validation.tsv

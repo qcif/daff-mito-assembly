@@ -367,6 +367,23 @@
       </div>
       {% endif %}
 
+      {% if organelle_map_svg and assembly_view.n_secondary_loci %}
+      <div class="form-check form-switch" id="secondary-loci-switch">
+        <input class="form-check-input" type="checkbox" role="switch"
+          id="show-secondary-loci"
+          onchange="document.documentElement.classList.toggle('show-secondary-loci', this.checked)">
+        <label class="form-check-label" for="show-secondary-loci">
+          Show duplicates ({{ assembly_view.n_secondary_loci }})
+        </label>
+        <div class="form-text">
+          A duplicate is a weaker hit for a gene already annotated
+          elsewhere on this genome. The genes are single-copy, so only
+          the best hit is annotated; duplicates are shown with a dashed
+          outline for review and are never used as barcodes.
+        </div>
+      </div>
+      {% endif %}
+
       {% if organelle_map_svg %}
       <div id="organelle-map" class="my-3 mx-auto" role="button" tabindex="0" style="cursor: zoom-in; max-width: 100%;"
         data-bs-toggle="modal" data-bs-target="#mapModal">{{ organelle_map_svg | safe }}</div>

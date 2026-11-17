@@ -2576,6 +2576,50 @@ class TestMapTooltips(unittest.TestCase):
             '<g data-gene="cox1"><title>cox1</title></g>', html)
 
 
+class TestShowDuplicatesSwitch(unittest.TestCase):
+
+    SWITCH_ID = 'id="show-secondary-loci"'
+
+    def _html(self, secondary_loci, with_map=True):
+        metadata = base_metadata("ok")
+        metadata["annotation"] = {
+            "status": "ok", "secondary_loci": secondary_loci}
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "map.svg"
+            if with_map:
+                svg.write_text('<svg><g data-gene="cox1"></g></svg>')
+            return _render(metadata, organelle_map_svg=svg)
+
+    def test_switch_shows_count_and_is_off(self):
+        html = self._html([{"gene": "ND6"}, {"gene": "ATP8"}])
+        self.assertIn(self.SWITCH_ID, html)
+        self.assertIn("Show duplicates (2)", html)
+        switch = html[html.index(self.SWITCH_ID) - 200:
+                      html.index(self.SWITCH_ID) + 200]
+        self.assertNotIn("checked>", switch)
+        self.assertNotIn('checked="', switch)
+
+    def test_switch_absent_when_none_or_null(self):
+        for secondary_loci in ([], None):
+            with self.subTest(secondary_loci=secondary_loci):
+                html = self._html(secondary_loci)
+                self.assertNotIn(self.SWITCH_ID, html)
+                self.assertNotIn("Show duplicates", html)
+
+    def test_switch_absent_without_map(self):
+        html = self._html([{"gene": "ND6"}], with_map=False)
+        self.assertNotIn(self.SWITCH_ID, html)
+
+    def test_count_in_assembly_view(self):
+        metadata = base_metadata("ok")
+        for summary, n in (({}, 0), ({"secondary_loci": None}, 0),
+                           ({"secondary_loci": [{}, {}, {}]}, 3)):
+            with self.subTest(summary=summary):
+                metadata["annotation"] = summary
+                view = report_mod.assembly_view(metadata)
+                self.assertEqual(view["n_secondary_loci"], n)
+
+
 class TestBarcodesDroppedSection(unittest.TestCase):
 
     def test_absent_when_dropped_is_empty(self):

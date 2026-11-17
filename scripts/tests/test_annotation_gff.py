@@ -40,7 +40,7 @@ class ParseAnnotationGffTests(unittest.TestCase):
     def test_miniprot_gene_from_target(self):
         path = self._write([
             "ctg1\tminiprot\tmRNA\t1\t90\t.\t+\t.\t"
-            "ID=MP1;Target=panel_ATP6 1 30",
+            "ID=MP1;Identity=0.6600;Target=panel_ATP6 1 30",
             "ctg1\tminiprot\tCDS\t1\t90\t.\t+\t0\tParent=MP1",
         ])
         features = agff.parse_annotation_gff(path)
@@ -48,6 +48,7 @@ class ParseAnnotationGffTests(unittest.TestCase):
         self.assertEqual(features[0]["gene"], "ATP6")
         self.assertEqual(features[0]["source"], "miniprot")
         self.assertEqual(features[0]["cds"], [(1, 90)])
+        self.assertEqual(features[0]["identity"], 0.66)
 
     def test_rescued_gene_from_name(self):
         path = self._write([
@@ -60,6 +61,7 @@ class ParseAnnotationGffTests(unittest.TestCase):
         self.assertEqual(len(features), 1)
         self.assertEqual(features[0]["gene"], "ATP8")
         self.assertEqual(features[0]["source"], "mitos")
+        self.assertIsNone(features[0]["identity"])
 
     def test_multi_exon_accumulates_cds(self):
         path = self._write([
@@ -306,6 +308,56 @@ class ClusterLociTests(unittest.TestCase):
                 self.assertEqual(len(seen), len(comp))
 
 
+class SplitSingleCopyTests(unittest.TestCase):
+
+    def split(self, records):
+        return agff.split_single_copy(cluster(records))
+
+    def test_best_locus_is_primary_independent_of_order(self):
+        records = [
+            rec("ND6", "c", "-", [(4976, 5465)], 0.66, "real"),
+            rec("ND6", "c", "+", [(5593, 6954)], 0.24, "weak"),
+        ]
+        for ordered in (records, list(reversed(records))):
+            primaries, secondaries = self.split(
+                [dict(r) for r in ordered])
+            self.assertEqual(ids(primaries["ND6"]), ["real"])
+            ((gene, secondary, primary),) = secondaries
+            self.assertEqual(gene, "ND6")
+            self.assertEqual(secondary["mrna_id"], "weak")
+            self.assertEqual(primary["mrna_id"], "real")
+
+    def test_second_contig_is_secondary(self):
+        primaries, secondaries = self.split([
+            rec("COX1", "c1", "+", [(1, 900)], 0.9, "a"),
+            rec("COX1", "c2", "+", [(1, 400)], 0.8, "b"),
+        ])
+        self.assertEqual(ids(primaries["COX1"]), ["a"])
+        self.assertEqual([s[1]["mrna_id"] for s in secondaries], ["b"])
+
+    def test_single_locus_genes_untouched(self):
+        primaries, secondaries = self.split([
+            rec("COX1", "c", "+", [(1, 900)], 0.9, "a"),
+            rec("CYTB", "c", "+", [(1000, 2000)], 0.7, "b"),
+        ])
+        self.assertEqual(
+            {g: ids(w) for g, w in primaries.items()},
+            {"COX1": ["a"], "CYTB": ["b"]})
+        self.assertEqual(secondaries, [])
+
+    def test_secondaries_sorted_by_gene_then_position(self):
+        _primaries, secondaries = self.split([
+            rec("ND2", "c", "+", [(10, 20)], 0.9, "nd2"),
+            rec("ND2", "c", "+", [(500, 600)], 0.2, "nd2_b"),
+            rec("ND2", "c", "+", [(300, 400)], 0.3, "nd2_a"),
+            rec("ATP8", "c", "+", [(700, 800)], 0.9, "atp8"),
+            rec("ATP8", "c", "+", [(900, 950)], 0.1, "atp8_a"),
+        ])
+        self.assertEqual(
+            [s[1]["mrna_id"] for s in secondaries],
+            ["atp8_a", "nd2_a", "nd2_b"])
+
+
 class GeneNameTests(unittest.TestCase):
 
     GENE_SET = {
@@ -428,6 +480,22 @@ class BarcodeAnnotationAgreementTests(unittest.TestCase):
         self.assertEqual(list(c8), ["COX3"])
         self.assertEqual(c5["COX3"][0]["mrna_id"], "MP2")
         self.assertEqual(c8["COX3"][0]["mrna_id"], "MP2")
+
+    def test_single_copy_primary_agrees(self):
+        sys.path.insert(0, str(MODULE_PATH.parent))
+        import annotate_summary as asum
+        import validate_barcodes as vb
+
+        gff = Path(tempfile.mkdtemp()) / "cds.gff"
+        gff.write_text(RPL2_GFF)
+        c5 = vb.cluster_by_locus(vb.parse_gff(gff), {}, single_copy=True)
+        c8, secondaries = agff.split_single_copy(
+            asum.cluster_cds_by_gene(asum.parse_cds_gff(gff), {}))
+        self.assertEqual(
+            [w["mrna_id"] for w in c5["RPL2"]],
+            [w["mrna_id"] for w in c8["RPL2"]])
+        self.assertEqual(len(c5["RPL2"]), 1)
+        self.assertEqual(len(secondaries), 1)
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ process ANNOTATE {
 
     script:
     def cfg = params.annotate[meta.assembly_target]
+    def single_copy = cfg.single_copy ? '--single-copy' : ''
     """
     if [[ "${cfg.non_cds_tool}" == "mitos2" && -s ${cds_gff} ]]; then
         mkdir -p mitos_out
@@ -66,7 +67,7 @@ process ANNOTATE {
         --genetic-code-json ${genetic_code_json} \\
         --out-gff ${meta.sample_id}.gff \\
         --out-summary annotation_summary.json \\
-        \$NONCDS
+        ${single_copy} \$NONCDS
     """
 
     stub:

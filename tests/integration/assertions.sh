@@ -1240,6 +1240,28 @@ else
         echo "OK:   INT-ANIMAL-01 cds_rescued agrees with the GFF source column"
     fi
 
+    # Single-copy genome (task 78): each canonical gene has at most one
+    # CDS feature. Weaker loci belong in secondary_loci, never the GFF.
+    if [[ "$(jq -r '.single_copy // false' "$bounds")" == "true" ]]; then
+        multi_copy=$(awk -F'\t' '$3=="mRNA" {
+                n = split($9, a, ";")
+                for (i = 1; i <= n; i++)
+                    if (a[i] ~ /^Name=/) { sub(/^Name=/, "", a[i]); print a[i] }
+            }' "$annotation_gff" | sort | uniq -d | paste -sd, -)
+        if [[ -n "$multi_copy" ]]; then
+            echo "FAIL: INT-ANIMAL-01 single-copy genes with more than one CDS feature: ${multi_copy}"
+            FAILED=1
+        else
+            echo "OK:   INT-ANIMAL-01 every gene has at most one CDS feature (single-copy)"
+        fi
+        if ! jq -e '.secondary_loci | type == "array"' "$annotation_summary" >/dev/null; then
+            echo "FAIL: INT-ANIMAL-01 secondary_loci is not a list on a single-copy target"
+            FAILED=1
+        else
+            echo "OK:   INT-ANIMAL-01 secondary_loci lists $(jq '.secondary_loci | length' "$annotation_summary") loci"
+        fi
+    fi
+
     # Confidence scoring (task 40 §7): every CDS feature carries a
     # score triplet — presence, type and plausible range, not exact
     # values (a BLAST version bump would make pinned values fragile).

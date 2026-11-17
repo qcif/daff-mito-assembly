@@ -41,6 +41,14 @@ panel (``assets/loci.json``, case-insensitive, same match
 *recovered barcode* -- this stage has no access to validation outcomes
 and never claims one.
 
+On a single-copy target ``annotation_summary.json`` lists
+``secondary_loci``: weaker hits for genes already annotated elsewhere.
+They are drawn in their own ``<g class="secondary-loci">`` group, set
+``display="none"``, on a thin track beside each strand's ring, outlined
+and muted so they cannot be mistaken for genes, and never labelled as
+barcodes. The report's "Show duplicates" switch reveals the group with
+CSS. The standalone SVG has no script, so it shows primaries only.
+
 Never raises past ``main()`` -- a rendering defect must not fail the
 sample (CONSTITUTION principle 8); on any error the process still exits
 0, leaving an empty output file for the report's existing "not yet
@@ -88,6 +96,19 @@ KIND_COLOURS = {
 DEFAULT_COLOUR = '#999999'
 BACKBONE_COLOUR = '#cccccc'
 
+# Secondary loci sit on a thin track just outside the + ring and just
+# inside the - ring, so they never cover a primary feature.
+SECONDARY_TRACK_GAP = 3
+SECONDARY_TRACK_WIDTH = 8
+SECONDARY_COLOUR = '#7f7f7f'
+SECONDARY_FILL_OPACITY = 0.15
+SECONDARY_DASH = '3 2'
+SECONDARY_GROUP_CLASS = 'secondary-loci'
+SECONDARY_NOTE = (
+    'Genes on this genome are single-copy, so only the best locus is '
+    'annotated.'
+)
+
 
 # ── input parsing ────────────────────────────────────────────────────
 
@@ -126,20 +147,47 @@ def parse_non_cds_features(gff_path) -> list:
     return features
 
 
-def load_cds_scores(annotation_summary_path) -> dict:
+def load_summary(annotation_summary_path) -> dict:
     if not annotation_summary_path:
         return {}
     path = Path(annotation_summary_path)
     if not path.is_file() or path.stat().st_size == 0:
         return {}
     try:
-        summary = json.loads(path.read_text())
+        return json.loads(path.read_text())
     except json.JSONDecodeError:
         return {}
+
+
+def cds_scores_by_id(summary: dict) -> dict:
     return {
         row['id']: row for row in summary.get('cds_scores', [])
         if row.get('id')
     }
+
+
+def load_cds_scores(annotation_summary_path) -> dict:
+    return cds_scores_by_id(load_summary(annotation_summary_path))
+
+
+def secondary_loci(summary: dict, gff_path) -> list:
+    """Drawable secondaries from ``summary['secondary_loci']``, each
+    joined to its annotated primary in the GFF by mRNA ID. An absent
+    key, ``null`` or ``[]`` gives an empty list."""
+    rows = summary.get('secondary_loci') or []
+    if not rows:
+        return []
+    primaries = {rec['id']: rec for rec in parse_annotation_gff(gff_path)}
+    loci = []
+    for row in rows:
+        primary = primaries.get(row.get('primary_mrna_id'))
+        loci.append({
+            'seqid': row['seqid'], 'strand': row['strand'],
+            'start': row['start'], 'end': row['end'],
+            'gene': row['gene'], 'identity': row.get('identity'),
+            'primary': primary,
+        })
+    return loci
 
 
 def cds_features(gff_path, cds_scores: dict) -> list:
@@ -384,6 +432,67 @@ def _render_feature(cx, cy, locus: dict, length: int) -> str:
     )
 
 
+def _secondary_radii(strand: str) -> tuple:
+    if strand == '-':
+        r_outer = (
+            RING_RADIUS - FEATURE_RING_GAP - FEATURE_RING_WIDTH
+            - SECONDARY_TRACK_GAP)
+        return r_outer - SECONDARY_TRACK_WIDTH, r_outer
+    r_inner = OUTER_RING_EDGE + SECONDARY_TRACK_GAP
+    return r_inner, r_inner + SECONDARY_TRACK_WIDTH
+
+
+def _secondary_tooltip_text(locus: dict) -> str:
+    gene = locus['gene']
+    identity = locus.get('identity')
+    identity_text = (
+        f', identity {identity:.2f}' if identity is not None else '')
+    lines = [
+        f'Secondary hit for {gene}{identity_text}.',
+        f"{locus['seqid']}:{locus['start']:,}-{locus['end']:,} "
+        f"({locus['strand']})",
+    ]
+    primary = locus.get('primary')
+    if primary is not None:
+        primary_identity = primary.get('identity')
+        primary_identity_text = (
+            f' (identity {primary_identity:.2f})'
+            if primary_identity is not None else '')
+        lines.append(
+            f"The annotated {gene} is at {primary['start']:,}-"
+            f"{primary['end']:,}{primary_identity_text}.")
+    lines.append(SECONDARY_NOTE)
+    return '\n'.join(lines)
+
+
+def _render_secondary(cx, cy, locus: dict, length: int) -> str:
+    theta1 = _angle(locus['start'] - 1, length)
+    theta2 = _angle(locus['end'], length)
+    r_inner, r_outer = _secondary_radii(locus['strand'])
+    path_d = _wedge_path(cx, cy, r_inner, r_outer, theta1, theta2)
+    gene = escape(locus['gene'])
+    tooltip = escape(_secondary_tooltip_text(locus))
+    return (
+        f'<g class="secondary-locus" data-gene="{gene}" '
+        f'data-secondary="1">'
+        f'<title>{tooltip}</title>'
+        f'<path d="{path_d}" fill="{SECONDARY_COLOUR}" '
+        f'fill-opacity="{SECONDARY_FILL_OPACITY}" '
+        f'stroke="{SECONDARY_COLOUR}" stroke-width="1" '
+        f'stroke-dasharray="{SECONDARY_DASH}"/></g>'
+    )
+
+
+def _render_secondary_group(cx, cy, secondaries: list, length: int) -> str:
+    """Hidden by default; the report reveals it with CSS."""
+    if not secondaries:
+        return ''
+    body = ''.join(
+        _render_secondary(cx, cy, locus, length) for locus in secondaries)
+    return (
+        f'<g class="{SECONDARY_GROUP_CLASS}" display="none">{body}</g>')
+
+
 def _label_angle(locus: dict, length: int) -> float:
     midpoint = (locus['start'] - 1 + locus['end']) / 2
     return _angle(midpoint, length)
@@ -430,7 +539,9 @@ def _render_barcode_labels(cx, cy, loci: list, length: int) -> str:
     return ''.join(parts)
 
 
-def _render_panel(cx, cy, loci: list, length: int, label: str) -> str:
+def _render_panel(
+    cx, cy, loci: list, length: int, label: str, secondaries=(),
+) -> str:
     parts = [
         f'<circle cx="{cx}" cy="{cy}" r="{RING_RADIUS}" fill="none" '
         f'stroke="{BACKBONE_COLOUR}" stroke-width="1.5"/>',
@@ -440,6 +551,7 @@ def _render_panel(cx, cy, loci: list, length: int, label: str) -> str:
     ]
     for locus in loci:
         parts.append(_render_feature(cx, cy, locus, length))
+    parts.append(_render_secondary_group(cx, cy, secondaries, length))
     parts.append(_render_barcode_labels(cx, cy, loci, length))
     return ''.join(parts)
 
@@ -473,10 +585,12 @@ def _render_legend(x, y) -> str:
 
 
 def render_svg(panels: list) -> str:
-    """``panels`` is a list of ``(label, loci, length)`` -- one entry
-    for the primary map, two when the plastid path2 panel applies."""
+    """``panels`` is a list of ``(label, loci, length, secondaries)``
+    -- one entry for the primary map, two when the plastid path2 panel
+    applies."""
     has_labels = any(
-        locus.get('is_barcode') for _, loci, _ in panels for locus in loci
+        locus.get('is_barcode')
+        for _, loci, _, _ in panels for locus in loci
     )
     margin = PANEL_MARGIN + (LABEL_MARGIN_EXTRA if has_labels else 0)
     panel_width = 2 * (RING_RADIUS + margin)
@@ -485,10 +599,11 @@ def render_svg(panels: list) -> str:
     width = panel_width * len(panels)
 
     body = []
-    for i, (label, loci, length) in enumerate(panels):
+    for i, (label, loci, length, secondaries) in enumerate(panels):
         cx = i * panel_width + panel_width / 2
         cy = RING_RADIUS + margin
-        body.append(_render_panel(cx, cy, loci, length, label))
+        body.append(
+            _render_panel(cx, cy, loci, length, label, secondaries))
     body.append(_render_legend(10, height - legend_extent + 10))
 
     return (
@@ -504,22 +619,27 @@ def build_panels(
     gff_path, annotation_summary_path, bin_metadata_path,
     locus_panel_path=None, assembly_target=None,
 ):
-    cds_scores = load_cds_scores(annotation_summary_path)
+    summary = load_summary(annotation_summary_path)
+    cds_scores = cds_scores_by_id(summary)
     metadata = load_bin_metadata(bin_metadata_path)
     panel_genes = load_locus_panel(locus_panel_path, assembly_target)
 
     other_feats = parse_non_cds_features(gff_path)
     cds_feats = cds_features(gff_path, cds_scores)
     loci = cluster_loci(cds_feats, other_feats, panel_genes)
+    secondaries = secondary_loci(summary, gff_path)
 
     length = genome_length(metadata, loci)
     if not length:
         return []
 
-    panels = [('path1', loci, length)]
+    panels = [('path1', loci, length, secondaries)]
     segments = plastid_path2_segments(metadata)
     if segments is not None:
-        panels.append(('path2', remap_to_path2(loci, segments), length))
+        panels.append((
+            'path2', remap_to_path2(loci, segments), length,
+            remap_to_path2(secondaries, segments),
+        ))
     return panels
 
 
