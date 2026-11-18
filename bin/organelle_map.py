@@ -62,7 +62,7 @@ import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from annotation_gff import parse_annotation_gff
+from annotation_gff import exons_overlap, parse_annotation_gff
 
 RING_RADIUS = 200
 FEATURE_RING_WIDTH = 20
@@ -97,9 +97,12 @@ DEFAULT_COLOUR = '#999999'
 BACKBONE_COLOUR = '#cccccc'
 
 # Secondary loci sit on a thin track just outside the + ring and just
-# inside the - ring, so they never cover a primary feature.
+# inside the - ring, so they never cover a primary feature. Each exon
+# is its own wedge, joined by a thin line; secondaries whose exons
+# overlap go on separate lanes, stepping away from the ring.
 SECONDARY_TRACK_GAP = 3
 SECONDARY_TRACK_WIDTH = 8
+SECONDARY_JOIN_WIDTH = 1
 SECONDARY_COLOUR = '#7f7f7f'
 SECONDARY_FILL_OPACITY = 0.15
 SECONDARY_DASH = '3 2'
@@ -184,6 +187,10 @@ def secondary_loci(summary: dict, gff_path) -> list:
         loci.append({
             'seqid': row['seqid'], 'strand': row['strand'],
             'start': row['start'], 'end': row['end'],
+            'exons': [
+                tuple(e) for e in row.get('exons')
+                or [(row['start'], row['end'])]
+            ],
             'gene': row['gene'], 'identity': row.get('identity'),
             'primary': primary,
         })
@@ -353,12 +360,15 @@ def remap_to_path2(loci: list, segments: tuple) -> list:
             continue
         if start <= ssc_start or end > ssc_end:
             continue
-        new_start = 2 * ssc_start + ssc_len + 1 - end
-        new_end = 2 * ssc_start + ssc_len + 1 - start
-        remapped.append({
-            **locus, 'start': new_start, 'end': new_end,
+        mirror = 2 * ssc_start + ssc_len + 1
+        flipped = {
+            **locus, 'start': mirror - end, 'end': mirror - start,
             'strand': _STRAND_FLIP.get(locus['strand'], locus['strand']),
-        })
+        }
+        if 'exons' in locus:
+            flipped['exons'] = sorted(
+                (mirror - e, mirror - s) for s, e in locus['exons'])
+        remapped.append(flipped)
     return remapped
 
 
@@ -432,14 +442,43 @@ def _render_feature(cx, cy, locus: dict, length: int) -> str:
     )
 
 
-def _secondary_radii(strand: str) -> tuple:
+def _secondary_radii(strand: str, lane: int = 0) -> tuple:
+    step = lane * (SECONDARY_TRACK_WIDTH + SECONDARY_TRACK_GAP)
     if strand == '-':
         r_outer = (
             RING_RADIUS - FEATURE_RING_GAP - FEATURE_RING_WIDTH
-            - SECONDARY_TRACK_GAP)
+            - SECONDARY_TRACK_GAP - step)
         return r_outer - SECONDARY_TRACK_WIDTH, r_outer
-    r_inner = OUTER_RING_EDGE + SECONDARY_TRACK_GAP
+    r_inner = OUTER_RING_EDGE + SECONDARY_TRACK_GAP + step
     return r_inner, r_inner + SECONDARY_TRACK_WIDTH
+
+
+def _secondary_lanes(secondaries: list) -> list:
+    """Lane per secondary: the first lane on its strand where none of
+    its exons overlap an exon already placed there."""
+    placed = {}
+    lanes = []
+    for locus in secondaries:
+        strand_lanes = placed.setdefault(locus['strand'], [])
+        for lane, exons in enumerate(strand_lanes):
+            if not exons_overlap(exons, locus['exons']):
+                break
+        else:
+            lane = len(strand_lanes)
+            strand_lanes.append([])
+        strand_lanes[lane].extend(locus['exons'])
+        lanes.append(lane)
+    return lanes
+
+
+def _arc_path(cx, cy, r, theta1, theta2) -> str:
+    large_arc = 1 if (theta2 - theta1) > math.pi else 0
+    x1, y1 = _point(cx, cy, r, theta1)
+    x2, y2 = _point(cx, cy, r, theta2)
+    return (
+        f'M {x1:.2f} {y1:.2f} '
+        f'A {r:.2f} {r:.2f} 0 {large_arc} 1 {x2:.2f} {y2:.2f}'
+    )
 
 
 def _secondary_tooltip_text(locus: dict) -> str:
@@ -465,21 +504,37 @@ def _secondary_tooltip_text(locus: dict) -> str:
     return '\n'.join(lines)
 
 
-def _render_secondary(cx, cy, locus: dict, length: int) -> str:
-    theta1 = _angle(locus['start'] - 1, length)
-    theta2 = _angle(locus['end'], length)
-    r_inner, r_outer = _secondary_radii(locus['strand'])
-    path_d = _wedge_path(cx, cy, r_inner, r_outer, theta1, theta2)
+def _render_secondary(
+    cx, cy, locus: dict, length: int, lane: int = 0,
+) -> str:
+    """One wedge per exon; the line joining them ignores the pointer,
+    so a hover over an intron reaches whatever lies beneath."""
+    r_inner, r_outer = _secondary_radii(locus['strand'], lane)
+    exons = sorted(locus['exons'])
+    parts = []
+    if len(exons) > 1:
+        join_d = _arc_path(
+            cx, cy, (r_inner + r_outer) / 2,
+            _angle(exons[0][1], length), _angle(exons[-1][0] - 1, length))
+        parts.append(
+            f'<path d="{join_d}" fill="none" stroke="{SECONDARY_COLOUR}" '
+            f'stroke-width="{SECONDARY_JOIN_WIDTH}" '
+            f'pointer-events="none"/>')
+    for start, end in exons:
+        path_d = _wedge_path(
+            cx, cy, r_inner, r_outer,
+            _angle(start - 1, length), _angle(end, length))
+        parts.append(
+            f'<path d="{path_d}" fill="{SECONDARY_COLOUR}" '
+            f'fill-opacity="{SECONDARY_FILL_OPACITY}" '
+            f'stroke="{SECONDARY_COLOUR}" stroke-width="1" '
+            f'stroke-dasharray="{SECONDARY_DASH}"/>')
     gene = escape(locus['gene'])
     tooltip = escape(_secondary_tooltip_text(locus))
     return (
         f'<g class="secondary-locus" data-gene="{gene}" '
-        f'data-secondary="1">'
-        f'<title>{tooltip}</title>'
-        f'<path d="{path_d}" fill="{SECONDARY_COLOUR}" '
-        f'fill-opacity="{SECONDARY_FILL_OPACITY}" '
-        f'stroke="{SECONDARY_COLOUR}" stroke-width="1" '
-        f'stroke-dasharray="{SECONDARY_DASH}"/></g>'
+        f'data-secondary="1" data-lane="{lane}">'
+        f'<title>{tooltip}</title>{"".join(parts)}</g>'
     )
 
 
@@ -488,7 +543,8 @@ def _render_secondary_group(cx, cy, secondaries: list, length: int) -> str:
     if not secondaries:
         return ''
     body = ''.join(
-        _render_secondary(cx, cy, locus, length) for locus in secondaries)
+        _render_secondary(cx, cy, locus, length, lane)
+        for locus, lane in zip(secondaries, _secondary_lanes(secondaries)))
     return (
         f'<g class="{SECONDARY_GROUP_CLASS}" display="none">{body}</g>')
 

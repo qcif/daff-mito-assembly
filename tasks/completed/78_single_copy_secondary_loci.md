@@ -300,3 +300,11 @@ Run `-profile integration` before and after:
   (a 0–1 fraction), which is a different measure from the confidence
   table's BLAST `pident`, and its heading says so. Re-rendered for
   `INT-ANIMAL-01` with `-resume`.
+- **Secondary exons and lanes (found at review).** Secondaries were
+  first drawn as one wedge over their whole span. The `ND6` secondary
+  (exons 8,377–8,707 and 9,548–9,738) then covered the `ND4L`
+  secondary (9,187–9,381) lying in its intron, so hovering either
+  showed `ND6`'s tooltip. Each exon is now its own wedge, joined by a
+  1 px line with `pointer-events="none"`. Secondaries whose exons
+  still overlap are put on separate lanes, stepping away from the
+  ring. `remap_to_path2` mirrors `exons` too.

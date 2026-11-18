@@ -846,6 +846,61 @@ class SecondaryLociTests(unittest.TestCase):
         panels = om.build_panels(self.gff, summary, metadata)
         self.assertEqual([len(p[3]) for p in panels], [1, 1])
 
+    def test_exons_drawn_separately_with_inert_join(self):
+        svg = self._render({"secondary_loci": [self._secondary(
+            strand="-", start=8377, end=9738,
+            exons=[[8377, 8707], [9548, 9738]])]})
+        locus = re.search(
+            r'<g class="secondary-locus".*?</g>', svg, re.S).group(0)
+        self.assertEqual(locus.count('stroke-dasharray='), 2)
+        self.assertEqual(locus.count('pointer-events="none"'), 1)
+
+    def test_single_exon_has_no_join(self):
+        svg = self._render({"secondary_loci": [self._secondary()]})
+        self.assertNotIn('pointer-events="none"', self._group(svg))
+
+    def test_exons_default_to_span(self):
+        row = self._secondary()
+        del row["exons"]
+        loci = om.secondary_loci({"secondary_loci": [row]}, self.gff)
+        self.assertEqual(loci[0]["exons"], [(5593, 6954)])
+
+    def test_locus_in_another_intron_shares_lane(self):
+        nd6 = {"strand": "-", "exons": [(8377, 8707), (9548, 9738)]}
+        nd4l = {"strand": "-", "exons": [(9187, 9381)]}
+        self.assertEqual(om._secondary_lanes([nd4l, nd6]), [0, 0])
+
+    def test_overlapping_exons_get_separate_lanes(self):
+        a = {"strand": "-", "exons": [(100, 500)]}
+        b = {"strand": "-", "exons": [(400, 800)]}
+        c = {"strand": "+", "exons": [(400, 800)]}
+        d = {"strand": "-", "exons": [(600, 900)]}
+        self.assertEqual(om._secondary_lanes([a, b, c, d]), [0, 1, 0, 0])
+        svg = self._render({"secondary_loci": [
+            self._secondary(start=100, end=500, exons=[[100, 500]]),
+            self._secondary(
+                gene="ATP8", start=400, end=800, exons=[[400, 800]]),
+        ]})
+        self.assertIn('data-lane="0"', svg)
+        self.assertIn('data-lane="1"', svg)
+
+    def test_lanes_step_away_from_ring(self):
+        self.assertLess(
+            om._secondary_radii('-', 1)[1], om._secondary_radii('-')[0])
+        self.assertGreater(
+            om._secondary_radii('+', 1)[0], om._secondary_radii('+')[1])
+
+    def test_path2_remaps_exons(self):
+        locus = {
+            "start": 11001, "end": 11200, "strand": "+",
+            "exons": [(11001, 11050), (11150, 11200)],
+        }
+        remapped, = om.remap_to_path2([locus], (9000, 1000, 5000))
+        self.assertEqual(
+            remapped["exons"], [(13801, 13851), (13951, 14000)])
+        self.assertEqual(
+            (remapped["start"], remapped["end"]), (13801, 14000))
+
 
 class MainTests(unittest.TestCase):
 
