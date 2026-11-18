@@ -41,6 +41,14 @@ panel (``assets/loci.json``, case-insensitive, same match
 *recovered barcode* -- this stage has no access to validation outcomes
 and never claims one.
 
+On a single-copy target ``annotation_summary.json`` lists
+``secondary_loci``: weaker hits for genes already annotated elsewhere.
+They are drawn in their own ``<g class="secondary-loci">`` group, set
+``display="none"``, on a thin track beside each strand's ring, outlined
+and muted so they cannot be mistaken for genes, and never labelled as
+barcodes. The report's "Show duplicates" switch reveals the group with
+CSS. The standalone SVG has no script, so it shows primaries only.
+
 Never raises past ``main()`` -- a rendering defect must not fail the
 sample (CONSTITUTION principle 8); on any error the process still exits
 0, leaving an empty output file for the report's existing "not yet
@@ -54,7 +62,7 @@ import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from annotation_gff import parse_annotation_gff
+from annotation_gff import exons_overlap, parse_annotation_gff
 
 RING_RADIUS = 200
 FEATURE_RING_WIDTH = 20
@@ -87,6 +95,22 @@ KIND_COLOURS = {
 }
 DEFAULT_COLOUR = '#999999'
 BACKBONE_COLOUR = '#cccccc'
+
+# Secondary loci sit on a thin track just outside the + ring and just
+# inside the - ring, so they never cover a primary feature. Each exon
+# is its own wedge, joined by a thin line; secondaries whose exons
+# overlap go on separate lanes, stepping away from the ring.
+SECONDARY_TRACK_GAP = 3
+SECONDARY_TRACK_WIDTH = 8
+SECONDARY_JOIN_WIDTH = 1
+SECONDARY_COLOUR = '#7f7f7f'
+SECONDARY_FILL_OPACITY = 0.15
+SECONDARY_DASH = '3 2'
+SECONDARY_GROUP_CLASS = 'secondary-loci'
+SECONDARY_NOTE = (
+    'Genes on this genome are single-copy, so only the best locus is '
+    'annotated.'
+)
 
 
 # ── input parsing ────────────────────────────────────────────────────
@@ -126,20 +150,51 @@ def parse_non_cds_features(gff_path) -> list:
     return features
 
 
-def load_cds_scores(annotation_summary_path) -> dict:
+def load_summary(annotation_summary_path) -> dict:
     if not annotation_summary_path:
         return {}
     path = Path(annotation_summary_path)
     if not path.is_file() or path.stat().st_size == 0:
         return {}
     try:
-        summary = json.loads(path.read_text())
+        return json.loads(path.read_text())
     except json.JSONDecodeError:
         return {}
+
+
+def cds_scores_by_id(summary: dict) -> dict:
     return {
         row['id']: row for row in summary.get('cds_scores', [])
         if row.get('id')
     }
+
+
+def load_cds_scores(annotation_summary_path) -> dict:
+    return cds_scores_by_id(load_summary(annotation_summary_path))
+
+
+def secondary_loci(summary: dict, gff_path) -> list:
+    """Drawable secondaries from ``summary['secondary_loci']``, each
+    joined to its annotated primary in the GFF by mRNA ID. An absent
+    key, ``null`` or ``[]`` gives an empty list."""
+    rows = summary.get('secondary_loci') or []
+    if not rows:
+        return []
+    primaries = {rec['id']: rec for rec in parse_annotation_gff(gff_path)}
+    loci = []
+    for row in rows:
+        primary = primaries.get(row.get('primary_mrna_id'))
+        loci.append({
+            'seqid': row['seqid'], 'strand': row['strand'],
+            'start': row['start'], 'end': row['end'],
+            'exons': [
+                tuple(e) for e in row.get('exons')
+                or [(row['start'], row['end'])]
+            ],
+            'gene': row['gene'], 'identity': row.get('identity'),
+            'primary': primary,
+        })
+    return loci
 
 
 def cds_features(gff_path, cds_scores: dict) -> list:
@@ -305,12 +360,15 @@ def remap_to_path2(loci: list, segments: tuple) -> list:
             continue
         if start <= ssc_start or end > ssc_end:
             continue
-        new_start = 2 * ssc_start + ssc_len + 1 - end
-        new_end = 2 * ssc_start + ssc_len + 1 - start
-        remapped.append({
-            **locus, 'start': new_start, 'end': new_end,
+        mirror = 2 * ssc_start + ssc_len + 1
+        flipped = {
+            **locus, 'start': mirror - end, 'end': mirror - start,
             'strand': _STRAND_FLIP.get(locus['strand'], locus['strand']),
-        })
+        }
+        if 'exons' in locus:
+            flipped['exons'] = sorted(
+                (mirror - e, mirror - s) for s, e in locus['exons'])
+        remapped.append(flipped)
     return remapped
 
 
@@ -384,16 +442,139 @@ def _render_feature(cx, cy, locus: dict, length: int) -> str:
     )
 
 
+def _secondary_radii(strand: str, lane: int = 0) -> tuple:
+    step = lane * (SECONDARY_TRACK_WIDTH + SECONDARY_TRACK_GAP)
+    if strand == '-':
+        r_outer = (
+            RING_RADIUS - FEATURE_RING_GAP - FEATURE_RING_WIDTH
+            - SECONDARY_TRACK_GAP - step)
+        return r_outer - SECONDARY_TRACK_WIDTH, r_outer
+    r_inner = OUTER_RING_EDGE + SECONDARY_TRACK_GAP + step
+    return r_inner, r_inner + SECONDARY_TRACK_WIDTH
+
+
+def _secondary_lanes(secondaries: list) -> list:
+    """Lane per secondary: the first lane on its strand where none of
+    its exons overlap an exon already placed there."""
+    placed = {}
+    lanes = []
+    for locus in secondaries:
+        strand_lanes = placed.setdefault(locus['strand'], [])
+        for lane, exons in enumerate(strand_lanes):
+            if not exons_overlap(exons, locus['exons']):
+                break
+        else:
+            lane = len(strand_lanes)
+            strand_lanes.append([])
+        strand_lanes[lane].extend(locus['exons'])
+        lanes.append(lane)
+    return lanes
+
+
+def _arc_path(cx, cy, r, theta1, theta2) -> str:
+    large_arc = 1 if (theta2 - theta1) > math.pi else 0
+    x1, y1 = _point(cx, cy, r, theta1)
+    x2, y2 = _point(cx, cy, r, theta2)
+    return (
+        f'M {x1:.2f} {y1:.2f} '
+        f'A {r:.2f} {r:.2f} 0 {large_arc} 1 {x2:.2f} {y2:.2f}'
+    )
+
+
+def _secondary_tooltip_text(locus: dict) -> str:
+    gene = locus['gene']
+    identity = locus.get('identity')
+    identity_text = (
+        f', identity {identity:.2f}' if identity is not None else '')
+    lines = [
+        f'Secondary hit for {gene}{identity_text}.',
+        f"{locus['seqid']}:{locus['start']:,}-{locus['end']:,} "
+        f"({locus['strand']})",
+    ]
+    primary = locus.get('primary')
+    if primary is not None:
+        primary_identity = primary.get('identity')
+        primary_identity_text = (
+            f' (identity {primary_identity:.2f})'
+            if primary_identity is not None else '')
+        lines.append(
+            f"The annotated {gene} is at {primary['start']:,}-"
+            f"{primary['end']:,}{primary_identity_text}.")
+    lines.append(SECONDARY_NOTE)
+    return '\n'.join(lines)
+
+
+def _render_secondary(
+    cx, cy, locus: dict, length: int, lane: int = 0,
+) -> str:
+    """One wedge per exon; the line joining them ignores the pointer,
+    so a hover over an intron reaches whatever lies beneath."""
+    r_inner, r_outer = _secondary_radii(locus['strand'], lane)
+    exons = sorted(locus['exons'])
+    parts = []
+    if len(exons) > 1:
+        join_d = _arc_path(
+            cx, cy, (r_inner + r_outer) / 2,
+            _angle(exons[0][1], length), _angle(exons[-1][0] - 1, length))
+        parts.append(
+            f'<path d="{join_d}" fill="none" stroke="{SECONDARY_COLOUR}" '
+            f'stroke-width="{SECONDARY_JOIN_WIDTH}" '
+            f'pointer-events="none"/>')
+    for start, end in exons:
+        path_d = _wedge_path(
+            cx, cy, r_inner, r_outer,
+            _angle(start - 1, length), _angle(end, length))
+        parts.append(
+            f'<path d="{path_d}" fill="{SECONDARY_COLOUR}" '
+            f'fill-opacity="{SECONDARY_FILL_OPACITY}" '
+            f'stroke="{SECONDARY_COLOUR}" stroke-width="1" '
+            f'stroke-dasharray="{SECONDARY_DASH}"/>')
+    gene = escape(locus['gene'])
+    tooltip = escape(_secondary_tooltip_text(locus))
+    return (
+        f'<g class="secondary-locus" data-gene="{gene}" '
+        f'data-secondary="1" data-lane="{lane}">'
+        f'<title>{tooltip}</title>{"".join(parts)}</g>'
+    )
+
+
+def _render_secondary_group(cx, cy, secondaries: list, length: int) -> str:
+    """Hidden by default; the report reveals it with CSS."""
+    if not secondaries:
+        return ''
+    body = ''.join(
+        _render_secondary(cx, cy, locus, length, lane)
+        for locus, lane in zip(secondaries, _secondary_lanes(secondaries)))
+    return (
+        f'<g class="{SECONDARY_GROUP_CLASS}" display="none">{body}</g>')
+
+
 def _label_angle(locus: dict, length: int) -> float:
     midpoint = (locus['start'] - 1 + locus['end']) / 2
     return _angle(midpoint, length)
 
 
-def _render_barcode_labels(cx, cy, loci: list, length: int) -> str:
+def _label_offset(secondaries: list) -> int:
+    """How far to push barcode labels out so they clear the outermost
+    + strand secondary lane; the first lane already sits under the
+    leader line."""
+    plus_lanes = [
+        lane for locus, lane in zip(
+            secondaries, _secondary_lanes(secondaries))
+        if locus['strand'] == '+'
+    ]
+    return max(plus_lanes, default=0) * (
+        SECONDARY_TRACK_WIDTH + SECONDARY_TRACK_GAP)
+
+
+def _render_barcode_labels(
+    cx, cy, loci: list, length: int, offset: int = 0,
+) -> str:
     """Barcode-panel labels outside the ring, at each labelled arc's
     mid-angle, with a short leader line (task 54 §5.4). Labels are
     placed in angular order so the simple radial collision nudge below
-    only ever compares a label against its immediate neighbour."""
+    only ever compares a label against its immediate neighbour.
+    ``offset`` moves every label further out."""
     labelled = sorted(
         (locus for locus in loci if locus.get('is_barcode')),
         key=lambda locus: _label_angle(locus, length),
@@ -403,14 +584,15 @@ def _render_barcode_labels(cx, cy, loci: list, length: int) -> str:
 
     parts = []
     prev_angle = None
-    radius = LABEL_RADIUS
+    base_radius = LABEL_RADIUS + offset
+    radius = base_radius
     for locus in labelled:
         angle = _label_angle(locus, length)
         if prev_angle is not None and (
                 abs(angle - prev_angle) < MIN_LABEL_ANGLE_GAP):
             radius += LABEL_NUDGE
         else:
-            radius = LABEL_RADIUS
+            radius = base_radius
         prev_angle = angle
 
         x1, y1 = _point(cx, cy, OUTER_RING_EDGE, angle)
@@ -430,7 +612,10 @@ def _render_barcode_labels(cx, cy, loci: list, length: int) -> str:
     return ''.join(parts)
 
 
-def _render_panel(cx, cy, loci: list, length: int, label: str) -> str:
+def _render_panel(
+    cx, cy, loci: list, length: int, label: str, secondaries=(),
+    label_offset: int = 0,
+) -> str:
     parts = [
         f'<circle cx="{cx}" cy="{cy}" r="{RING_RADIUS}" fill="none" '
         f'stroke="{BACKBONE_COLOUR}" stroke-width="1.5"/>',
@@ -440,7 +625,9 @@ def _render_panel(cx, cy, loci: list, length: int, label: str) -> str:
     ]
     for locus in loci:
         parts.append(_render_feature(cx, cy, locus, length))
-    parts.append(_render_barcode_labels(cx, cy, loci, length))
+    parts.append(_render_secondary_group(cx, cy, secondaries, length))
+    parts.append(
+        _render_barcode_labels(cx, cy, loci, length, label_offset))
     return ''.join(parts)
 
 
@@ -473,22 +660,29 @@ def _render_legend(x, y) -> str:
 
 
 def render_svg(panels: list) -> str:
-    """``panels`` is a list of ``(label, loci, length)`` -- one entry
-    for the primary map, two when the plastid path2 panel applies."""
+    """``panels`` is a list of ``(label, loci, length, secondaries)``
+    -- one entry for the primary map, two when the plastid path2 panel
+    applies."""
     has_labels = any(
-        locus.get('is_barcode') for _, loci, _ in panels for locus in loci
+        locus.get('is_barcode')
+        for _, loci, _, _ in panels for locus in loci
     )
-    margin = PANEL_MARGIN + (LABEL_MARGIN_EXTRA if has_labels else 0)
+    label_offset = max(
+        (_label_offset(secondaries) for *_, secondaries in panels),
+        default=0)
+    margin = PANEL_MARGIN + (
+        LABEL_MARGIN_EXTRA + label_offset if has_labels else 0)
     panel_width = 2 * (RING_RADIUS + margin)
     legend_extent = _legend_extent()
     height = 2 * (RING_RADIUS + margin) + legend_extent
     width = panel_width * len(panels)
 
     body = []
-    for i, (label, loci, length) in enumerate(panels):
+    for i, (label, loci, length, secondaries) in enumerate(panels):
         cx = i * panel_width + panel_width / 2
         cy = RING_RADIUS + margin
-        body.append(_render_panel(cx, cy, loci, length, label))
+        body.append(_render_panel(
+            cx, cy, loci, length, label, secondaries, label_offset))
     body.append(_render_legend(10, height - legend_extent + 10))
 
     return (
@@ -504,22 +698,27 @@ def build_panels(
     gff_path, annotation_summary_path, bin_metadata_path,
     locus_panel_path=None, assembly_target=None,
 ):
-    cds_scores = load_cds_scores(annotation_summary_path)
+    summary = load_summary(annotation_summary_path)
+    cds_scores = cds_scores_by_id(summary)
     metadata = load_bin_metadata(bin_metadata_path)
     panel_genes = load_locus_panel(locus_panel_path, assembly_target)
 
     other_feats = parse_non_cds_features(gff_path)
     cds_feats = cds_features(gff_path, cds_scores)
     loci = cluster_loci(cds_feats, other_feats, panel_genes)
+    secondaries = secondary_loci(summary, gff_path)
 
     length = genome_length(metadata, loci)
     if not length:
         return []
 
-    panels = [('path1', loci, length)]
+    panels = [('path1', loci, length, secondaries)]
     segments = plastid_path2_segments(metadata)
     if segments is not None:
-        panels.append(('path2', remap_to_path2(loci, segments), length))
+        panels.append((
+            'path2', remap_to_path2(loci, segments), length,
+            remap_to_path2(secondaries, segments),
+        ))
     return panels
 
 

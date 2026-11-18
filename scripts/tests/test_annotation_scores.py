@@ -169,9 +169,9 @@ class AnnotationScoresTests(BaseCase):
         summary = json.loads(out_summary.read_text())
         self.assertIsNone(summary["cds_scores"][0]["bitscore"])
 
-    def test_schema_bumped_to_v3(self):
+    def test_schema_version(self):
         _gff, summary = self._run([MRNA_MP1, CDS_MP1], [])
-        self.assertEqual(summary["$schema"], "wf5/annotation-summary/v4")
+        self.assertEqual(summary["$schema"], "wf5/annotation-summary/v6")
 
     def test_blank_blast_lines_skipped(self):
         _gff, summary = self._run(

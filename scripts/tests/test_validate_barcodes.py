@@ -111,7 +111,7 @@ class BaseCase(unittest.TestCase):
 
     def _run(
         self, gff_lines, fasta_records, loci, assembly_target, tables,
-        min_identity=60.0, partial_min_nt=0,
+        min_identity=60.0, partial_min_nt=0, single_copy=False,
     ):
         gff_path = self._write("cds.gff", "\n".join(gff_lines) + "\n")
         fasta_text = "".join(
@@ -133,6 +133,7 @@ class BaseCase(unittest.TestCase):
             gff_path, fasta_path, assembly_target, loci_path,
             gene_sets_path, tables, min_identity, out_fasta, out_coords,
             out_tsv, partial_min_nt=partial_min_nt,
+            single_copy=single_copy,
         )
         return out_fasta, out_coords, out_tsv
 
@@ -373,6 +374,33 @@ class TestCaseMatrix(BaseCase):
         self.assertEqual(len(set(headers)), 2)
         rows = [r for r in self._tsv_rows(tsv) if r["status"] == "pass"]
         self.assertEqual(len(rows), 2)
+
+    def test_single_copy_weaker_second_locus_not_validated(self):
+        seq = clean_cds(20)
+        seqid = "contig_1"
+        # A good COX1 and a weaker, still passing, second COX1 elsewhere.
+        gff_lines = (
+            feature_lines(
+                "MP000001", seqid, 5000, 5000 + len(seq) - 1, "+",
+                "ACC2_COX1", 0.7)
+            + feature_lines(
+                "MP000002", seqid, 1, len(seq), "+", "ACC1_COX1", 0.9)
+        )
+        genome = list("N" * (5000 - 1 + len(seq)))
+        genome[0:len(seq)] = list(seq)
+        genome[5000 - 1:5000 - 1 + len(seq)] = list(seq)
+        genome_seq = "".join(genome)
+
+        out_fasta, out_coords, tsv = self._run(
+            gff_lines, {seqid: genome_seq}, ["COX1"], "animal_mt", [2, 5],
+            single_copy=True)
+
+        self.assertEqual(
+            self._fasta_headers(out_fasta), [f"COX1_{seqid}_1_{len(seq)}"])
+        rows = self._tsv_rows(tsv)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["start"], "1")
+        self.assertNotIn("MP000001", out_coords.read_text())
 
     def test_case13_malformed_gff_line_skipped_with_warning(self):
         seq = clean_cds(20)

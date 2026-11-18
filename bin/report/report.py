@@ -996,7 +996,27 @@ def assembly_view(metadata: dict) -> dict:
         'cds_only': _is_plant_mt_cds_only(annotation),
         'known_gaps': annotation.get('non_cds_known_gaps') or [],
         'annotator_failed': annotation.get('status') == 'annotator_failed',
+        'n_secondary_loci': len(annotation.get('secondary_loci') or []),
+        'secondary_loci': secondary_rows(annotation),
     }
+
+
+def secondary_rows(annotation: dict) -> list:
+    """Secondary loci for the annotation statistics modal, each joined
+    to its annotated primary's coordinates through ``cds_scores``."""
+    primaries = {
+        s['id']: s for s in annotation.get('cds_scores') or []
+        if s.get('id')
+    }
+    rows = []
+    for sec in annotation.get('secondary_loci') or []:
+        primary = primaries.get(sec.get('primary_mrna_id'))
+        rows.append({
+            **sec,
+            'primary_start': primary.get('start') if primary else None,
+            'primary_end': primary.get('end') if primary else None,
+        })
+    return rows
 
 
 def _coverage_chart_data(contigs: list) -> dict:

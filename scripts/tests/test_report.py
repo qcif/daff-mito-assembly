@@ -2576,6 +2576,136 @@ class TestMapTooltips(unittest.TestCase):
             '<g data-gene="cox1"><title>cox1</title></g>', html)
 
 
+class TestShowDuplicatesSwitch(unittest.TestCase):
+
+    SWITCH_ID = 'id="show-secondary-loci"'
+
+    def _html(self, secondary_loci, with_map=True):
+        metadata = base_metadata("ok")
+        metadata["annotation"] = {
+            "status": "ok", "secondary_loci": secondary_loci}
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "map.svg"
+            if with_map:
+                svg.write_text('<svg><g data-gene="cox1"></g></svg>')
+            return _render(metadata, organelle_map_svg=svg)
+
+    def test_switch_shows_count_and_is_off(self):
+        html = self._html([{"gene": "ND6"}, {"gene": "ATP8"}])
+        self.assertIn(self.SWITCH_ID, html)
+        self.assertIn("Show duplicates (2)", html)
+        switch = html[html.index(self.SWITCH_ID) - 200:
+                      html.index(self.SWITCH_ID) + 200]
+        self.assertNotIn("checked>", switch)
+        self.assertNotIn('checked="', switch)
+
+    def test_switch_in_button_row_with_help_in_badge(self):
+        metadata = base_metadata("ok")
+        metadata["annotation"] = {
+            "status": "ok", "secondary_loci": [{"gene": "ND6"}],
+            "cds_scores": [{"id": "MP1", "gene": "ND6"}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "map.svg"
+            svg.write_text('<svg><g data-gene="cox1"></g></svg>')
+            html = _render(metadata, organelle_map_svg=svg)
+        row_start = html.rindex(
+            '<div class="d-flex', 0, html.index("Annotation statistics"))
+        row = html[row_start:html.index(self.SWITCH_ID) + 1000]
+        self.assertIn('data-bs-target="#confidenceModal"', row)
+        switch = row[row.index('id="secondary-loci-switch"'):]
+        self.assertRegex(
+            switch, r'class="info-badge[^"]*"\s+title="A duplicate is')
+        self.assertNotIn('class="form-text"', switch)
+
+    def test_switch_absent_when_none_or_null(self):
+        for secondary_loci in ([], None):
+            with self.subTest(secondary_loci=secondary_loci):
+                html = self._html(secondary_loci)
+                self.assertNotIn(self.SWITCH_ID, html)
+                self.assertNotIn("Show duplicates", html)
+
+    def test_switch_absent_without_map(self):
+        html = self._html([{"gene": "ND6"}], with_map=False)
+        self.assertNotIn(self.SWITCH_ID, html)
+
+    def test_count_in_assembly_view(self):
+        metadata = base_metadata("ok")
+        for summary, n in (({}, 0), ({"secondary_loci": None}, 0),
+                           ({"secondary_loci": [{}, {}, {}]}, 3)):
+            with self.subTest(summary=summary):
+                metadata["annotation"] = summary
+                view = report_mod.assembly_view(metadata)
+                self.assertEqual(view["n_secondary_loci"], n)
+
+
+class TestSecondaryLociTable(unittest.TestCase):
+
+    TABLE_ID = 'id="secondary-loci-table"'
+    PRIMARY = {
+        "id": "MP1", "gene": "ND6", "seqid": "contig_10",
+        "start": 4976, "end": 5465, "source": "miniprot",
+        "pident": 66.0, "qcovhsp": 90.0,
+    }
+    SECONDARY = {
+        "gene": "ND6", "seqid": "contig_10", "strand": "-",
+        "start": 8377, "end": 9738, "identity": 0.2386,
+        "mrna_id": "MP2", "raw_label": "NC_056779.1_ND6",
+        "primary_mrna_id": "MP1", "reason": "single_copy_gene",
+    }
+
+    def _annotation(self, secondary_loci):
+        return {
+            "status": "ok", "cds_scores": [self.PRIMARY],
+            "secondary_loci": secondary_loci,
+        }
+
+    def test_rows_joined_to_primary(self):
+        rows = report_mod.secondary_rows(self._annotation([self.SECONDARY]))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["primary_start"], 4976)
+        self.assertEqual(rows[0]["primary_end"], 5465)
+        self.assertEqual(rows[0]["raw_label"], "NC_056779.1_ND6")
+
+    def test_missing_primary_gives_none(self):
+        orphan = {**self.SECONDARY, "primary_mrna_id": "MP9"}
+        annotation = self._annotation([orphan])
+        annotation["cds_scores"].append({"gene": "X"})
+        rows = report_mod.secondary_rows(annotation)
+        self.assertIsNone(rows[0]["primary_start"])
+        self.assertIsNone(rows[0]["primary_end"])
+
+    def test_no_rows_when_none_or_null(self):
+        for secondary_loci in ([], None):
+            with self.subTest(secondary_loci=secondary_loci):
+                self.assertEqual(
+                    report_mod.secondary_rows(
+                        self._annotation(secondary_loci)), [])
+        self.assertEqual(report_mod.secondary_rows({}), [])
+
+    def test_table_in_statistics_modal(self):
+        metadata = base_metadata("ok")
+        metadata["annotation"] = self._annotation([self.SECONDARY])
+        html = _render(metadata)
+        self.assertIn(self.TABLE_ID, html)
+        modal = html[html.index('id="confidenceModal"'):]
+        table = modal[modal.index(self.TABLE_ID):]
+        table = table[:table.index("</table>")]
+        self.assertIn("8377", table)
+        self.assertIn("0.2386", table)
+        self.assertIn("NC_056779.1_ND6", table)
+        self.assertIn("4976–5465", table)
+
+    def test_table_absent_without_secondaries(self):
+        for secondary_loci in ([], None):
+            with self.subTest(secondary_loci=secondary_loci):
+                metadata = base_metadata("ok")
+                metadata["annotation"] = self._annotation(secondary_loci)
+                html = _render(metadata)
+                self.assertIn('id="confidence-table"', html)
+                self.assertNotIn(self.TABLE_ID, html)
+
+
 class TestBarcodesDroppedSection(unittest.TestCase):
 
     def test_absent_when_dropped_is_empty(self):

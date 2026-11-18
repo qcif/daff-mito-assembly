@@ -114,6 +114,13 @@ td.column-flag_name {
   text-align: left;
 }
 
+/* The genome map's secondary loci (weaker duplicate hits on a
+   single-copy genome) carry display="none" in the SVG; the "Show
+   duplicates" switch reveals them by adding this class to <html>. */
+.show-secondary-loci .secondary-loci {
+  display: inline;
+}
+
 /* Interactive plots */
 #read-distribution-chart .plotly.plot-container {
   display: flex;
