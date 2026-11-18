@@ -37,6 +37,7 @@ Cases:
 
 import importlib.util
 import json
+import math
 import re
 import sys
 import tempfile
@@ -889,6 +890,47 @@ class SecondaryLociTests(unittest.TestCase):
             om._secondary_radii('-', 1)[1], om._secondary_radii('-')[0])
         self.assertGreater(
             om._secondary_radii('+', 1)[0], om._secondary_radii('+')[1])
+
+    def test_label_offset_only_for_extra_plus_lanes(self):
+        step = om.SECONDARY_TRACK_WIDTH + om.SECONDARY_TRACK_GAP
+        a = {"strand": "+", "exons": [(100, 500)]}
+        b = {"strand": "+", "exons": [(400, 800)]}
+        minus = [{"strand": "-", "exons": [(100, 500)]},
+                 {"strand": "-", "exons": [(400, 800)]}]
+        self.assertEqual(om._label_offset([]), 0)
+        self.assertEqual(om._label_offset([a]), 0)
+        self.assertEqual(om._label_offset(minus), 0)
+        self.assertEqual(om._label_offset([a, b]), step)
+        self.assertGreater(
+            om.LABEL_RADIUS + step, om._secondary_radii('+', 1)[1])
+
+    def test_labels_pushed_out_past_plus_lanes(self):
+        def leader_length(svg):
+            m = re.search(
+                r'data-barcode-label="COX1"><line x1="([\d.]+)" '
+                r'y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)"', svg)
+            x1, y1, x2, y2 = map(float, m.groups())
+            return math.hypot(x2 - x1, y2 - y1)
+
+        def view_height(svg):
+            return float(re.search(
+                r'viewBox="0 0 [\d.]+ ([\d.]+)"', svg).group(1))
+
+        one = self._render({"secondary_loci": [self._secondary(
+            gene="COX1", start=200, end=600, exons=[[200, 600]])]})
+        two = self._render({"secondary_loci": [
+            self._secondary(
+                gene="COX1", start=200, end=600, exons=[[200, 600]]),
+            self._secondary(
+                gene="ND6", start=400, end=800, exons=[[400, 800]]),
+        ]})
+        step = om.SECONDARY_TRACK_WIDTH + om.SECONDARY_TRACK_GAP
+        self.assertAlmostEqual(
+            leader_length(one), om.LABEL_LEADER_LEN, places=1)
+        self.assertAlmostEqual(
+            leader_length(two), om.LABEL_LEADER_LEN + step, places=1)
+        self.assertEqual(
+            view_height(two) - view_height(one), 2 * step)
 
     def test_path2_remaps_exons(self):
         locus = {

@@ -308,3 +308,11 @@ Run `-profile integration` before and after:
   1 px line with `pointer-events="none"`. Secondaries whose exons
   still overlap are put on separate lanes, stepping away from the
   ring. `remap_to_path2` mirrors `exons` too.
+- **Labels clear extra + strand lanes.** A second + strand lane runs
+  out past where barcode label text starts, so the labels (and the
+  panel margin) move out by one lane step for each + strand lane past
+  the first. The first lane already sits under the leader line, so
+  INT-ANIMAL-01 is unchanged. Checked on a scratchpad copy of
+  INT-ANIMAL-01 edited to give a full exon overlap on each strand:
+  each duplicate keeps its own tooltip, and the COX1 label clears
+  the + strand lane 1 wedge.

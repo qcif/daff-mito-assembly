@@ -554,11 +554,27 @@ def _label_angle(locus: dict, length: int) -> float:
     return _angle(midpoint, length)
 
 
-def _render_barcode_labels(cx, cy, loci: list, length: int) -> str:
+def _label_offset(secondaries: list) -> int:
+    """How far to push barcode labels out so they clear the outermost
+    + strand secondary lane; the first lane already sits under the
+    leader line."""
+    plus_lanes = [
+        lane for locus, lane in zip(
+            secondaries, _secondary_lanes(secondaries))
+        if locus['strand'] == '+'
+    ]
+    return max(plus_lanes, default=0) * (
+        SECONDARY_TRACK_WIDTH + SECONDARY_TRACK_GAP)
+
+
+def _render_barcode_labels(
+    cx, cy, loci: list, length: int, offset: int = 0,
+) -> str:
     """Barcode-panel labels outside the ring, at each labelled arc's
     mid-angle, with a short leader line (task 54 §5.4). Labels are
     placed in angular order so the simple radial collision nudge below
-    only ever compares a label against its immediate neighbour."""
+    only ever compares a label against its immediate neighbour.
+    ``offset`` moves every label further out."""
     labelled = sorted(
         (locus for locus in loci if locus.get('is_barcode')),
         key=lambda locus: _label_angle(locus, length),
@@ -568,14 +584,15 @@ def _render_barcode_labels(cx, cy, loci: list, length: int) -> str:
 
     parts = []
     prev_angle = None
-    radius = LABEL_RADIUS
+    base_radius = LABEL_RADIUS + offset
+    radius = base_radius
     for locus in labelled:
         angle = _label_angle(locus, length)
         if prev_angle is not None and (
                 abs(angle - prev_angle) < MIN_LABEL_ANGLE_GAP):
             radius += LABEL_NUDGE
         else:
-            radius = LABEL_RADIUS
+            radius = base_radius
         prev_angle = angle
 
         x1, y1 = _point(cx, cy, OUTER_RING_EDGE, angle)
@@ -597,6 +614,7 @@ def _render_barcode_labels(cx, cy, loci: list, length: int) -> str:
 
 def _render_panel(
     cx, cy, loci: list, length: int, label: str, secondaries=(),
+    label_offset: int = 0,
 ) -> str:
     parts = [
         f'<circle cx="{cx}" cy="{cy}" r="{RING_RADIUS}" fill="none" '
@@ -608,7 +626,8 @@ def _render_panel(
     for locus in loci:
         parts.append(_render_feature(cx, cy, locus, length))
     parts.append(_render_secondary_group(cx, cy, secondaries, length))
-    parts.append(_render_barcode_labels(cx, cy, loci, length))
+    parts.append(
+        _render_barcode_labels(cx, cy, loci, length, label_offset))
     return ''.join(parts)
 
 
@@ -648,7 +667,11 @@ def render_svg(panels: list) -> str:
         locus.get('is_barcode')
         for _, loci, _, _ in panels for locus in loci
     )
-    margin = PANEL_MARGIN + (LABEL_MARGIN_EXTRA if has_labels else 0)
+    label_offset = max(
+        (_label_offset(secondaries) for *_, secondaries in panels),
+        default=0)
+    margin = PANEL_MARGIN + (
+        LABEL_MARGIN_EXTRA + label_offset if has_labels else 0)
     panel_width = 2 * (RING_RADIUS + margin)
     legend_extent = _legend_extent()
     height = 2 * (RING_RADIUS + margin) + legend_extent
@@ -658,8 +681,8 @@ def render_svg(panels: list) -> str:
     for i, (label, loci, length, secondaries) in enumerate(panels):
         cx = i * panel_width + panel_width / 2
         cy = RING_RADIUS + margin
-        body.append(
-            _render_panel(cx, cy, loci, length, label, secondaries))
+        body.append(_render_panel(
+            cx, cy, loci, length, label, secondaries, label_offset))
     body.append(_render_legend(10, height - legend_extent + 10))
 
     return (
