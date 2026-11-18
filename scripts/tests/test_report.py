@@ -1516,6 +1516,22 @@ class TestAssemblyView(unittest.TestCase):
             html = _render(self._rotation_metadata(contig))
             self.assertIn(text, html_mod.unescape(html))
 
+    def test_rotation_notes_sit_under_genome_annotation_buttons(self):
+        metadata = self._rotation_metadata({
+            "status": "rotated", "anchor_gene": "COX1",
+            "fallback": False, "reverse_complemented": True})
+        metadata["annotation"] = {
+            "status": "ok", "cds_scores": [{"id": "MP1", "gene": "COX1"}]}
+        html = _render(metadata)
+        heading = html.index("Genome annotation")
+        buttons = html.index('data-bs-target="#confidenceModal"')
+        notes = html.index('id="rotation-notes"')
+        self.assertLess(heading, buttons)
+        self.assertLess(buttons, notes)
+        self.assertIn(
+            "Rotated to start at COX1",
+            html_mod.unescape(html[notes:notes + 300]))
+
     def test_tandem_collapsed_is_an_info_line(self):
         contig = {
             "status": "rotated", "anchor_gene": "COX1", "fallback": False,
