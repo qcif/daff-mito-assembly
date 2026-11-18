@@ -2,7 +2,7 @@
 
 **Phase:** P4b (annotation) and P4 (report content).
 
-**Status:** open. **Precondition:** task
+**Status:** complete (2026-11-18). **Precondition:** task
 77_canonical_gene_names_in_clustering.md (one name per gene). Touches
 `bin/organelle_map.py`, as task 66_plastid_map_structure.md does. The
 two are independent, but whichever lands second rebases onto the other.
@@ -198,11 +198,90 @@ Run `-profile integration` before and after:
 
 ## 6. Checklist
 
-- [ ] §2.1 shared rule and `single_copy` param
-- [ ] §2.2 GFF primaries only; `secondary_loci` in summary; schema bumped
-- [ ] §2.3 map draws hidden, styled secondaries
-- [ ] §2.4 report "Show duplicates (n)" switch
-- [ ] §3.1 unit tests; 100 % branch; flake8 clean
-- [ ] §3.2 stub passes
-- [ ] §3.3 integration recorded; assertion added; report path given
-- [ ] §4 spec and todo updated
+- [x] §2.1 shared rule and `single_copy` param
+- [x] §2.2 GFF primaries only; `secondary_loci` in summary; schema bumped
+- [x] §2.3 map draws hidden, styled secondaries
+- [x] §2.4 report "Show duplicates (n)" switch
+- [x] §3.1 unit tests; 100 % branch; flake8 clean
+- [x] §3.2 stub passes
+- [x] §3.3 integration recorded; assertion added; report path given
+- [x] §4 spec and todo updated
+
+## 7. Outcomes
+
+- **Shared rule.** `annotation_gff.split_single_copy(winners_by_gene)`
+  runs after `cluster_loci` and returns `(primaries_by_gene,
+  secondaries)`, with secondaries as `(gene, secondary, primary)`
+  triples. `cluster_loci` and `cluster_cds_by_gene` are unchanged, so
+  plant targets get exactly what they got before. C5 applies it inside
+  `cluster_by_locus(..., single_copy)`, and C8 applies it in `run()`.
+  Both take a `--single-copy` flag, which the modules set from
+  `params.annotate.<target>.single_copy` (true for `animal_mt`, false
+  for plants).
+- **C8 sees primaries only** for the cross-check, rescue,
+  completeness and `contigs_annotated`. So a secondary never blocks a
+  MITOS2 rescue. This has a unit test; it did not happen on the
+  fixture.
+- **`secondary_loci`** has exactly the brief's fields. It is `null` on
+  `no_assembly` as well as on multi-copy targets (the rule was not
+  applied). Schema: C8 `v3` → `v5`, C11 `v4` → `v6` (one new number per
+  stage, so the two stages' versions never collide).
+- **Map tooltip and the primary.** The summary row carries only
+  `primary_mrna_id`, so the map looks the primary up in the GFF by ID.
+  `parse_annotation_gff` now also returns `identity` (miniprot's
+  `Identity=`, `None` on a rescued feature) for that purpose. The
+  tooltip text is generic ("Genes on this genome are single-copy…")
+  rather than naming animals, because the rule is driven by config.
+- **Map drawing.** Secondaries sit on a thin track (8 px, 3 px gap)
+  just outside the + ring and just inside the − ring, so they never
+  cover a primary. They are drawn with a dashed grey outline at 15 %
+  fill and grouped in `<g class="secondary-loci" display="none">`. The
+  report's CSS (`.show-secondary-loci .secondary-loci {display:
+  inline}`) overrides that attribute. The switch toggles the class on
+  `<html>`, so the group also shows while the map is moved into the
+  full-screen modal.
+- **Integration** (bundle `v2026.11`, `NXF_VER=25.04.0`, integration
+  profile). The before run used `main` (92019d5) in a separate
+  worktree. The after run was the same directory on this branch with
+  `-resume`; everything up to `MINIPROT_CDS` was cached, so both runs
+  share one assembly. Both pass `assertions.sh` (160 OK before, 162
+  OK after).
+
+  | `INT-ANIMAL-01` | before | after |
+  |---|---|---|
+  | CDS features | 17 | 13 |
+  | `secondary_loci` | — | 4 |
+  | completeness | 1.0 | 1.0 |
+  | barcodes.fasta | 6 | identical |
+
+  The fixture has drifted since the brief was written. Task 76's
+  COX1 rotation and bundle `v2026.11` moved the coordinates, and the
+  duplicated genes are now **`ATP8`, `ND1`, `ND4L`, `ND6`**, not
+  `ATP8`, `ND2`, `ND4L`, `ND6`. `ND2` now has one locus, and `ND1`
+  has a weak second one. The secondaries and their winners:
+
+  | Gene | Primary (identity) | Secondary (identity) |
+  |---|---|---|
+  | `ATP8` | + 2,439–2,595 (0.62) | − 11,499–11,615 (0.33) |
+  | `ND1` | − 11,554–12,455 (0.85) | − 7,935–8,067 (0.29) |
+  | `ND4L` | − 9,450–9,741 (0.82) | − 9,187–9,381 (0.31) |
+  | `ND6` | + 9,866–10,355 (0.66) | − 8,377–9,738 (0.24) |
+
+  **`validation.tsv` changed for `INT-ANIMAL-01`**, which the brief
+  did not expect. `ND1` is a barcode panel locus, so its 0.29 locus
+  used to appear as an `ND1 fail identity_below_floor` row. That row
+  is now gone because C5 validates primaries only. `barcodes.fasta`
+  is byte-identical. The plant fixtures' GFF, summary (apart from
+  `$schema` and `secondary_loci: null`), barcodes and `validation.tsv`
+  are all unchanged.
+- **Assertion.** `annotation_bounds.json` gains `single_copy: true`.
+  `assertions.sh` then checks that no `Name=` appears on more than one
+  mRNA, and that `secondary_loci` is a list. It fails on a copy of the
+  GFF with a duplicate `ND6` appended.
+- **Param reaches the processes:** `--single-copy` appears in the
+  `ANNOTATE` and `EXTRACT_BARCODES` `.command.sh` for `INT-ANIMAL-01`
+  only. The stub profile passes. Stub outputs keep the same shape.
+- **Report:** `Show duplicates (4)` on `INT-ANIMAL-01`; no switch on
+  either plant fixture. A screenshot of the map with the group
+  revealed confirmed that the dashed muted arcs are distinct from
+  genes and carry no labels.
