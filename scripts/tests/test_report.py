@@ -2620,6 +2620,73 @@ class TestShowDuplicatesSwitch(unittest.TestCase):
                 self.assertEqual(view["n_secondary_loci"], n)
 
 
+class TestSecondaryLociTable(unittest.TestCase):
+
+    TABLE_ID = 'id="secondary-loci-table"'
+    PRIMARY = {
+        "id": "MP1", "gene": "ND6", "seqid": "contig_10",
+        "start": 4976, "end": 5465, "source": "miniprot",
+        "pident": 66.0, "qcovhsp": 90.0,
+    }
+    SECONDARY = {
+        "gene": "ND6", "seqid": "contig_10", "strand": "-",
+        "start": 8377, "end": 9738, "identity": 0.2386,
+        "mrna_id": "MP2", "raw_label": "NC_056779.1_ND6",
+        "primary_mrna_id": "MP1", "reason": "single_copy_gene",
+    }
+
+    def _annotation(self, secondary_loci):
+        return {
+            "status": "ok", "cds_scores": [self.PRIMARY],
+            "secondary_loci": secondary_loci,
+        }
+
+    def test_rows_joined_to_primary(self):
+        rows = report_mod.secondary_rows(self._annotation([self.SECONDARY]))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["primary_start"], 4976)
+        self.assertEqual(rows[0]["primary_end"], 5465)
+        self.assertEqual(rows[0]["raw_label"], "NC_056779.1_ND6")
+
+    def test_missing_primary_gives_none(self):
+        orphan = {**self.SECONDARY, "primary_mrna_id": "MP9"}
+        annotation = self._annotation([orphan])
+        annotation["cds_scores"].append({"gene": "X"})
+        rows = report_mod.secondary_rows(annotation)
+        self.assertIsNone(rows[0]["primary_start"])
+        self.assertIsNone(rows[0]["primary_end"])
+
+    def test_no_rows_when_none_or_null(self):
+        for secondary_loci in ([], None):
+            with self.subTest(secondary_loci=secondary_loci):
+                self.assertEqual(
+                    report_mod.secondary_rows(
+                        self._annotation(secondary_loci)), [])
+        self.assertEqual(report_mod.secondary_rows({}), [])
+
+    def test_table_in_statistics_modal(self):
+        metadata = base_metadata("ok")
+        metadata["annotation"] = self._annotation([self.SECONDARY])
+        html = _render(metadata)
+        self.assertIn(self.TABLE_ID, html)
+        modal = html[html.index('id="confidenceModal"'):]
+        table = modal[modal.index(self.TABLE_ID):]
+        table = table[:table.index("</table>")]
+        self.assertIn("8377", table)
+        self.assertIn("0.2386", table)
+        self.assertIn("NC_056779.1_ND6", table)
+        self.assertIn("4976–5465", table)
+
+    def test_table_absent_without_secondaries(self):
+        for secondary_loci in ([], None):
+            with self.subTest(secondary_loci=secondary_loci):
+                metadata = base_metadata("ok")
+                metadata["annotation"] = self._annotation(secondary_loci)
+                html = _render(metadata)
+                self.assertIn('id="confidence-table"', html)
+                self.assertNotIn(self.TABLE_ID, html)
+
+
 class TestBarcodesDroppedSection(unittest.TestCase):
 
     def test_absent_when_dropped_is_empty(self):

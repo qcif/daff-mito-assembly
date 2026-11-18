@@ -131,6 +131,14 @@ On the *Genome annotation* section, above the map:
 
 Shown state is per view only, not persisted.
 
+### 2.5 Duplicates table in the statistics modal
+
+Added at review. The "Annotation statistics" modal lists the
+secondaries in a **Duplicates (not annotated)** table under the
+confidence table: gene, contig, start, end, strand, miniprot identity,
+reference protein, and the coordinates of the annotated primary. The
+table is shown only when `secondary_loci` is non-empty.
+
 ## 3. Testing
 
 ### 3.1 Unit tests
@@ -202,6 +210,7 @@ Run `-profile integration` before and after:
 - [x] §2.2 GFF primaries only; `secondary_loci` in summary; schema bumped
 - [x] §2.3 map draws hidden, styled secondaries
 - [x] §2.4 report "Show duplicates (n)" switch
+- [x] §2.5 duplicates table in the statistics modal
 - [x] §3.1 unit tests; 100 % branch; flake8 clean
 - [x] §3.2 stub passes
 - [x] §3.3 integration recorded; assertion added; report path given
@@ -285,3 +294,9 @@ Run `-profile integration` before and after:
   either plant fixture. A screenshot of the map with the group
   revealed confirmed that the dashed muted arcs are distinct from
   genes and carry no labels.
+- **Duplicates table (§2.5).** `report.secondary_rows` joins each
+  secondary to its primary's coordinates through `cds_scores` by mRNA
+  ID, so the report needs no GFF. The table reports miniprot identity
+  (a 0–1 fraction), which is a different measure from the confidence
+  table's BLAST `pident`, and its heading says so. Re-rendered for
+  `INT-ANIMAL-01` with `-resume`.

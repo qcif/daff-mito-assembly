@@ -453,6 +453,43 @@
               {% endfor %}
             </tbody>
           </table>
+          {% if assembly_view.secondary_loci %}
+          <h6 class="mt-4">Duplicates (not annotated)</h6>
+          <p class="small text-muted">
+            Weaker hits for genes already annotated above. Genes on this
+            genome are single-copy, so only the best hit for each gene is
+            annotated; these are left out of the GFF and are never used
+            as barcodes. Identity is miniprot's protein alignment
+            identity.
+          </p>
+          <table class="table table-striped table-sm my-3" id="secondary-loci-table">
+            <thead>
+              <tr>
+                <th>Gene</th><th>Contig</th><th>Start</th><th>End</th>
+                <th>Strand</th><th>Identity (miniprot)</th>
+                <th>Reference protein</th><th>Annotated locus</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for s in assembly_view.secondary_loci %}
+              <tr>
+                <td>{{ s.gene }}</td>
+                <td><code>{{ s.seqid }}</code></td>
+                <td>{{ s.start }}</td>
+                <td>{{ s.end }}</td>
+                <td>{{ s.strand }}</td>
+                <td>{{ s.identity if s.identity is not none else '—' }}</td>
+                <td><code>{{ s.raw_label }}</code></td>
+                <td>
+                  {% if s.primary_start is not none %}
+                  {{ s.primary_start }}–{{ s.primary_end }}
+                  {% else %}—{% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
         </div>
       </div>
     </div>
