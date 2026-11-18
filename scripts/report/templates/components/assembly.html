@@ -339,7 +339,7 @@
   </h3>
   <div class="row my-3 justify-content-center">
     <div class="col-12" style="max-width: 1100px;">
-      <p>
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         {% if assembly_view.cds_scores %}
         <button class="btn btn-primary" type="button" data-bs-toggle="modal"
           data-bs-target="#confidenceModal">
@@ -352,7 +352,18 @@
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" style="width: 1.2rem"><!--!Font Awesome Free - download icon --><path d="M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 242.7-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7 288 32zM64 352c-35.3 0-64 28.7-64 64l0 64c0 35.3 28.7 64 64 64l384 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64l-101.5 0-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352 64 352zm368 56a24 24 0 1 1 0 48 24 24 0 1 1 0-48z"/></svg>
         </a>
         {% endif %}
-      </p>
+        {% if organelle_map_svg and assembly_view.n_secondary_loci %}
+        <div class="form-check form-switch mb-0 ms-2" id="secondary-loci-switch">
+          <input class="form-check-input" type="checkbox" role="switch"
+            id="show-secondary-loci"
+            onchange="document.documentElement.classList.toggle('show-secondary-loci', this.checked)">
+          <label class="form-check-label" for="show-secondary-loci">
+            Show duplicates ({{ assembly_view.n_secondary_loci }})
+          </label>
+          {{ info_badge("A duplicate is a weaker hit for a gene already annotated elsewhere on this genome. The genes are single-copy, so only the best hit is annotated; duplicates are shown with a dashed outline for review and are never used as barcodes.") }}
+        </div>
+        {% endif %}
+      </div>
 
       {% if assembly_view.known_gaps %}
       <div class="alert alert-info" id="annotation-known-gaps">
@@ -364,23 +375,6 @@
           <li data-gap-code="{{ gap.code }}">{{ gap.text }}</li>
           {% endfor %}
         </ul>
-      </div>
-      {% endif %}
-
-      {% if organelle_map_svg and assembly_view.n_secondary_loci %}
-      <div class="form-check form-switch" id="secondary-loci-switch">
-        <input class="form-check-input" type="checkbox" role="switch"
-          id="show-secondary-loci"
-          onchange="document.documentElement.classList.toggle('show-secondary-loci', this.checked)">
-        <label class="form-check-label" for="show-secondary-loci">
-          Show duplicates ({{ assembly_view.n_secondary_loci }})
-        </label>
-        <div class="form-text">
-          A duplicate is a weaker hit for a gene already annotated
-          elsewhere on this genome. The genes are single-copy, so only
-          the best hit is annotated; duplicates are shown with a dashed
-          outline for review and are never used as barcodes.
-        </div>
       </div>
       {% endif %}
 

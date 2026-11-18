@@ -316,3 +316,6 @@ Run `-profile integration` before and after:
   INT-ANIMAL-01 edited to give a full exon overlap on each strand:
   each duplicate keeps its own tooltip, and the COX1 label clears
   the + strand lane 1 wedge.
+- **Switch layout (found at review).** The switch now sits in one row
+  with the "Annotation statistics" and GFF buttons, and its help text
+  is behind an info badge rather than a note under it.

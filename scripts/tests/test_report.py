@@ -2599,6 +2599,25 @@ class TestShowDuplicatesSwitch(unittest.TestCase):
         self.assertNotIn("checked>", switch)
         self.assertNotIn('checked="', switch)
 
+    def test_switch_in_button_row_with_help_in_badge(self):
+        metadata = base_metadata("ok")
+        metadata["annotation"] = {
+            "status": "ok", "secondary_loci": [{"gene": "ND6"}],
+            "cds_scores": [{"id": "MP1", "gene": "ND6"}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "map.svg"
+            svg.write_text('<svg><g data-gene="cox1"></g></svg>')
+            html = _render(metadata, organelle_map_svg=svg)
+        row_start = html.rindex(
+            '<div class="d-flex', 0, html.index("Annotation statistics"))
+        row = html[row_start:html.index(self.SWITCH_ID) + 1000]
+        self.assertIn('data-bs-target="#confidenceModal"', row)
+        switch = row[row.index('id="secondary-loci-switch"'):]
+        self.assertRegex(
+            switch, r'class="info-badge[^"]*"\s+title="A duplicate is')
+        self.assertNotIn('class="form-text"', switch)
+
     def test_switch_absent_when_none_or_null(self):
         for secondary_loci in ([], None):
             with self.subTest(secondary_loci=secondary_loci):
