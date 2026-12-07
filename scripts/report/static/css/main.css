@@ -152,3 +152,11 @@ td.column-flag_name {
     padding-left: 35px;
   }
 }
+
+/* Chevron on a collapse toggle: points down, flips when expanded. */
+.collapse-chevron {
+  transition: transform 0.2s;
+}
+[aria-expanded="true"] > .collapse-chevron {
+  transform: rotate(180deg);
+}
