@@ -62,7 +62,9 @@ import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from annotation_gff import exons_overlap, parse_annotation_gff
+from annotation_gff import (
+    exon_components, exons_overlap, parse_annotation_gff,
+)
 
 RING_RADIUS = 200
 FEATURE_RING_WIDTH = 20
@@ -107,6 +109,28 @@ SECONDARY_COLOUR = '#7f7f7f'
 SECONDARY_FILL_OPACITY = 0.15
 SECONDARY_DASH = '3 2'
 SECONDARY_GROUP_CLASS = 'secondary-loci'
+
+# Plastid segment ring (LSC / IR / SSC), drawn inside the - strand ring
+# and clear of any - strand secondary lanes.
+SEGMENT_RING_GAP = 6
+SEGMENT_RING_WIDTH = 14
+SEGMENT_LABEL_SIZE = 10
+SEGMENT_NAMES = {
+    'LSC': 'large single copy',
+    'IRb': 'inverted repeat',
+    'SSC': 'small single copy',
+    'IRa': 'inverted repeat',
+}
+SEGMENT_COLOURS = {
+    'LSC': '#c6d4e8',
+    'SSC': '#ecdcc2',
+    'IR': '#cfe2cb',
+}
+SEGMENT_LEGEND_LABELS = {
+    'LSC': 'LSC', 'SSC': 'SSC', 'IR': 'IR (IRa, IRb)',
+}
+SSC_INVERTED_NOTE = 'inverted relative to path1'
+EXON_JOIN_WIDTH = 1
 SECONDARY_NOTE = (
     'Genes on this genome are single-copy, so only the best locus is '
     'annotated.'
@@ -207,6 +231,7 @@ def cds_features(gff_path, cds_scores: dict) -> list:
             'end': rec['end'], 'gene': score.get('gene', rec['gene']),
             'pident': score.get('pident'), 'qcovhsp': score.get('qcovhsp'),
             'bitscore': score.get('bitscore'),
+            'exons': sorted(rec['cds']),
         })
     return features
 
@@ -246,36 +271,39 @@ def load_locus_panel(locus_panel_path, assembly_target) -> frozenset:
 
 # ── locus clustering ─────────────────────────────────────────────────
 
+def _exons(feature: dict) -> list:
+    return feature.get('exons') or [(feature['start'], feature['end'])]
+
+
+def _exon_length(feature: dict) -> int:
+    return sum(end - start + 1 for start, end in _exons(feature))
+
+
 def _score_key(feature: dict):
     return (
         feature.get('pident') is not None,
         feature.get('bitscore') or 0,
-        feature['end'] - feature['start'],
+        _exon_length(feature),
     )
 
 
 def _cluster_group(group: list) -> list:
-    group = sorted(group, key=lambda f: f['start'])
-    clusters, current, current_end = [], [], None
-    for feature in group:
-        if current and feature['start'] <= current_end:
-            current.append(feature)
-            current_end = max(current_end, feature['end'])
-        else:
-            if current:
-                clusters.append(current)
-            current, current_end = [feature], feature['end']
-    if current:
-        clusters.append(current)
-    return clusters
+    """Same-strand features whose exons overlap, transitively. A call
+    sitting inside another's intron is a separate cluster."""
+    recs = [{'_exons': _exons(f), '_src': f} for f in group]
+    clusters = [
+        [rec['_src'] for rec in component]
+        for component in exon_components(recs, '_exons')
+    ]
+    return sorted(clusters, key=lambda c: min(f['start'] for f in c))
 
 
 def cluster_loci(
     cds_feats: list, other_feats: list, panel_genes: frozenset = frozenset(),
 ) -> list:
     """One drawn locus per singleton non-CDS feature, and one per
-    genomically-overlapping same-(seqid, strand) cluster of CDS
-    features -- see module docstring.
+    exon-overlapping same-(seqid, strand) cluster of CDS features --
+    see module docstring.
 
     ``is_barcode`` marks a locus whose *primary* gene (never an
     ``alt_genes`` entry -- an arc is labelled for what it was drawn as,
@@ -324,11 +352,12 @@ def genome_length(metadata: dict, loci: list):
     return None
 
 
-def plastid_path2_segments(metadata: dict):
+def plastid_segments(metadata: dict, length=None):
     """Returns (lsc_len, ir_len, ssc_len) if ``bin_metadata.json``
-    records a canonical plastid substitution with segment lengths,
-    else ``None`` -- the trigger for rendering a second, path2 panel
-    (spec §3.6 step 5)."""
+    records a canonical plastid substitution with integer segment
+    lengths that sum (``lsc + 2*ir + ssc``) to the drawn genome length,
+    else ``None``. This is the trigger for both the segment ring and
+    the second, path2 panel (spec §3.6 step 5)."""
     canon = metadata.get('plastid_canonicalisation') or {}
     if not canon.get('substitution_applied'):
         return None
@@ -336,7 +365,28 @@ def plastid_path2_segments(metadata: dict):
         canon.get('lsc_len'), canon.get('ir_len'), canon.get('ssc_len'))
     if not all(isinstance(v, int) for v in (lsc_len, ir_len, ssc_len)):
         return None
+    if length is not None and lsc_len + 2 * ir_len + ssc_len != length:
+        return None
     return lsc_len, ir_len, ssc_len
+
+
+def segment_ring(segments: tuple, path: str) -> list:
+    """The four segments in path order, each with 1-based inclusive
+    coordinates. On path2 the SSC is flagged as inverted."""
+    lsc_len, ir_len, ssc_len = segments
+    bounds = [
+        ('LSC', 0, lsc_len),
+        ('IRb', lsc_len, lsc_len + ir_len),
+        ('SSC', lsc_len + ir_len, lsc_len + ir_len + ssc_len),
+        ('IRa', lsc_len + ir_len + ssc_len, lsc_len + 2 * ir_len + ssc_len),
+    ]
+    return [
+        {
+            'name': name, 'start': lo + 1, 'end': hi, 'seqid': path,
+            'inverted': path == 'path2' and name == 'SSC',
+        }
+        for name, lo, hi in bounds
+    ]
 
 
 _STRAND_FLIP = {'+': '-', '-': '+'}
@@ -346,23 +396,28 @@ def remap_to_path2(loci: list, segments: tuple) -> list:
     """path2 = LSC + IR + revcomp(SSC) + revcomp(IR) -- identical to
     path1 outside the SSC segment, whose bases (and hence any feature
     inside it) are reversed in place (spec/plastid-canonicalisation.md).
-    A feature straddling the SSC boundary has no valid position in
-    path2's coordinate frame and is dropped from this panel only."""
+    Every exon is mirrored. A locus with an exon straddling the SSC
+    boundary, or exons both inside and outside the SSC, has no valid
+    position in path2's coordinate frame and is dropped from this
+    panel only."""
     lsc_len, ir_len, ssc_len = segments
     ssc_start = lsc_len + ir_len  # 0-based bp preceding the SSC segment
     ssc_end = ssc_start + ssc_len  # last 1-based SSC position
+    mirror = 2 * ssc_start + ssc_len + 1
 
     remapped = []
     for locus in loci:
-        start, end = locus['start'], locus['end']
-        if end <= ssc_start or start > ssc_end:
+        exons = _exons(locus)
+        outside = [e <= ssc_start or s > ssc_end for s, e in exons]
+        if all(outside):
             remapped.append(locus)
             continue
-        if start <= ssc_start or end > ssc_end:
+        inside = [s > ssc_start and e <= ssc_end for s, e in exons]
+        if not all(inside):
             continue
-        mirror = 2 * ssc_start + ssc_len + 1
         flipped = {
-            **locus, 'start': mirror - end, 'end': mirror - start,
+            **locus, 'start': mirror - locus['end'],
+            'end': mirror - locus['start'],
             'strand': _STRAND_FLIP.get(locus['strand'], locus['strand']),
         }
         if 'exons' in locus:
@@ -408,12 +463,18 @@ def _ring_radii(strand: str) -> tuple:
 
 
 def _tooltip_text(locus: dict) -> str:
-    lines = [
-        locus['gene'],
+    exons = _exons(locus)
+    head = (
         f"{locus['kind']} | {locus['seqid']}:{locus['start']}-"
-        f"{locus['end']} ({locus['strand']})",
-        f"source: {locus['source']}",
-    ]
+        f"{locus['end']} ({locus['strand']})")
+    lines = [locus['gene']]
+    if len(exons) > 1:
+        lines.append(f'{head} | {len(exons)} exons')
+        lines.append(
+            'exons: ' + ', '.join(f'{s}-{e}' for s, e in exons))
+    else:
+        lines.append(head)
+    lines.append(f"source: {locus['source']}")
     if locus.get('alt_genes'):
         lines.append('also called: ' + ', '.join(locus['alt_genes']))
     if locus.get('pident') is not None:
@@ -429,17 +490,46 @@ def _render_feature(cx, cy, locus: dict, length: int) -> str:
     theta2 = _angle(locus['end'], length)
     r_inner, r_outer = _ring_radii(locus['strand'])
     colour = KIND_COLOURS.get(locus['kind'], DEFAULT_COLOUR)
-    path_d = _wedge_path(cx, cy, r_inner, r_outer, theta1, theta2)
+    exons = sorted(_exons(locus))
+    if len(exons) > 1:
+        body = _exon_parts(cx, cy, exons, length, r_inner, r_outer, colour)
+    else:
+        path_d = _wedge_path(cx, cy, r_inner, r_outer, theta1, theta2)
+        body = (
+            f'<path d="{path_d}" fill="{colour}" stroke="#ffffff" '
+            f'stroke-width="0.5"/>')
     gene = escape(locus['gene'])
     tooltip = escape(_tooltip_text(locus))
     barcode_attr = ' data-barcode="1"' if locus.get('is_barcode') else ''
     return (
         f'<g data-gene="{gene}" data-kind="{locus["kind"]}" '
         f'data-source="{escape(locus["source"])}"{barcode_attr}>'
-        f'<title>{tooltip}</title>'
-        f'<path d="{path_d}" fill="{colour}" stroke="#ffffff" '
-        f'stroke-width="0.5"/></g>'
+        f'<title>{tooltip}</title>{body}</g>'
     )
+
+
+def _exon_parts(cx, cy, exons, length, r_inner, r_outer, colour) -> str:
+    """One wedge per exon, with a thin arc along the ring's mid-line
+    across each intron. The arc ignores the pointer, so a hover over an
+    intron reaches whatever lies beneath."""
+    parts = []
+    r_mid = (r_inner + r_outer) / 2
+    for (_, prev_end), (next_start, _) in zip(exons, exons[1:]):
+        join_d = _arc_path(
+            cx, cy, r_mid, _angle(prev_end, length),
+            _angle(next_start - 1, length))
+        parts.append(
+            f'<path d="{join_d}" fill="none" stroke="{colour}" '
+            f'stroke-width="{EXON_JOIN_WIDTH}" pointer-events="none" '
+            f'data-exon-join="1"/>')
+    for start, end in exons:
+        path_d = _wedge_path(
+            cx, cy, r_inner, r_outer,
+            _angle(start - 1, length), _angle(end, length))
+        parts.append(
+            f'<path d="{path_d}" fill="{colour}" stroke="#ffffff" '
+            f'stroke-width="0.5" data-exon="1"/>')
+    return ''.join(parts)
 
 
 def _secondary_radii(strand: str, lane: int = 0) -> tuple:
@@ -549,6 +639,63 @@ def _render_secondary_group(cx, cy, secondaries: list, length: int) -> str:
         f'<g class="{SECONDARY_GROUP_CLASS}" display="none">{body}</g>')
 
 
+def _segment_radii(secondaries: list) -> tuple:
+    """Radii of the segment ring: just inside the - strand ring, and
+    inside the innermost - strand secondary lane when there is one."""
+    edge = RING_RADIUS - FEATURE_RING_GAP - FEATURE_RING_WIDTH
+    minus_lanes = [
+        lane for locus, lane in zip(
+            secondaries, _secondary_lanes(secondaries))
+        if locus['strand'] == '-'
+    ]
+    if minus_lanes:
+        edge = _secondary_radii('-', max(minus_lanes))[0]
+    r_outer = edge - SEGMENT_RING_GAP
+    return r_outer - SEGMENT_RING_WIDTH, r_outer
+
+
+def _segment_colour(name: str) -> str:
+    return SEGMENT_COLOURS[name[:2] if name.startswith('IR') else name]
+
+
+def _segment_tooltip_text(segment: dict) -> str:
+    lines = [
+        f"{segment['name']} ({SEGMENT_NAMES[segment['name']]})",
+        f"{segment['seqid']}:{segment['start']}-{segment['end']}",
+        f"{segment['end'] - segment['start'] + 1:,} bp",
+    ]
+    if segment['inverted']:
+        lines.append(SSC_INVERTED_NOTE)
+    return '\n'.join(lines)
+
+
+def _render_segments(
+    cx, cy, ring: list, length: int, secondaries=(),
+) -> str:
+    """One group per segment, marked ``data-segment`` (never
+    ``data-gene``) so gene consumers ignore the ring."""
+    r_inner, r_outer = _segment_radii(list(secondaries))
+    r_mid = (r_inner + r_outer) / 2
+    parts = []
+    for segment in ring:
+        name = segment['name']
+        theta1 = _angle(segment['start'] - 1, length)
+        theta2 = _angle(segment['end'], length)
+        path_d = _wedge_path(cx, cy, r_inner, r_outer, theta1, theta2)
+        text_x, text_y = _point(cx, cy, r_mid, (theta1 + theta2) / 2)
+        text = name + (' (inverted)' if segment['inverted'] else '')
+        tooltip = escape(_segment_tooltip_text(segment))
+        parts.append(
+            f'<g data-segment="{name}"><title>{tooltip}</title>'
+            f'<path d="{path_d}" fill="{_segment_colour(name)}" '
+            f'stroke="#ffffff" stroke-width="0.5"/>'
+            f'<text x="{text_x:.2f}" y="{text_y:.2f}" '
+            f'text-anchor="middle" dominant-baseline="middle" '
+            f'font-size="{SEGMENT_LABEL_SIZE}" fill="#333333" '
+            f'pointer-events="none">{text}</text></g>')
+    return ''.join(parts)
+
+
 def _label_angle(locus: dict, length: int) -> float:
     midpoint = (locus['start'] - 1 + locus['end']) / 2
     return _angle(midpoint, length)
@@ -614,7 +761,7 @@ def _render_barcode_labels(
 
 def _render_panel(
     cx, cy, loci: list, length: int, label: str, secondaries=(),
-    label_offset: int = 0,
+    label_offset: int = 0, ring=(),
 ) -> str:
     parts = [
         f'<circle cx="{cx}" cy="{cy}" r="{RING_RADIUS}" fill="none" '
@@ -623,6 +770,8 @@ def _render_panel(
         f'dominant-baseline="middle" font-size="13">{escape(label)}'
         f'<tspan x="{cx}" dy="16">{length:,} bp</tspan></text>',
     ]
+    if ring:
+        parts.append(_render_segments(cx, cy, ring, length, secondaries))
     for locus in loci:
         parts.append(_render_feature(cx, cy, locus, length))
     parts.append(_render_secondary_group(cx, cy, secondaries, length))
@@ -631,18 +780,25 @@ def _render_panel(
     return ''.join(parts)
 
 
-def _legend_extent() -> int:
+def _legend_extent(with_segments: bool = False) -> int:
     """Total vertical extent of the legend block: one row per gene
-    kind, plus the strand footnote -- computed from the legend's real
-    content instead of a fixed row count (task 54 §5.3's clipping
-    fix)."""
+    kind (and per segment colour when the ring is drawn), plus the
+    strand footnote -- computed from the legend's real content instead
+    of a fixed row count (task 54 §5.3's clipping fix)."""
     n_rows = len(KIND_COLOURS) + 1
+    if with_segments:
+        n_rows += len(SEGMENT_COLOURS)
     return n_rows * LEGEND_ROW_HEIGHT + LEGEND_BOTTOM_PAD
 
 
-def _render_legend(x, y) -> str:
+def _render_legend(x, y, with_segments: bool = False) -> str:
+    entries = list(KIND_COLOURS.items())
+    if with_segments:
+        entries += [
+            (SEGMENT_LEGEND_LABELS[key], colour)
+            for key, colour in SEGMENT_COLOURS.items()]
     rows = []
-    for i, (kind, colour) in enumerate(KIND_COLOURS.items()):
+    for i, (kind, colour) in enumerate(entries):
         row_y = y + i * LEGEND_ROW_HEIGHT
         rows.append(
             f'<rect x="{x}" y="{row_y}" width="12" height="12" '
@@ -650,7 +806,7 @@ def _render_legend(x, y) -> str:
             f'<text x="{x + 18}" y="{row_y + 10}" font-size="12">'
             f'{kind}</text>'
         )
-    footnote_y = y + len(KIND_COLOURS) * LEGEND_ROW_HEIGHT + 14
+    footnote_y = y + len(entries) * LEGEND_ROW_HEIGHT + 14
     rows.append(
         f'<text x="{x}" y="{footnote_y}"'
         f' font-size="11" fill="#666666">Outer/inner rings show +/-'
@@ -662,28 +818,31 @@ def _render_legend(x, y) -> str:
 def render_svg(panels: list) -> str:
     """``panels`` is a list of ``(label, loci, length, secondaries)``
     -- one entry for the primary map, two when the plastid path2 panel
-    applies."""
+    applies. A fifth element, the segment ring from ``segment_ring``,
+    is optional."""
     has_labels = any(
         locus.get('is_barcode')
-        for _, loci, _, _ in panels for locus in loci
+        for _, loci, *_ in panels for locus in loci
     )
     label_offset = max(
-        (_label_offset(secondaries) for *_, secondaries in panels),
-        default=0)
+        (_label_offset(panel[3]) for panel in panels), default=0)
+    with_segments = any(len(panel) > 4 and panel[4] for panel in panels)
     margin = PANEL_MARGIN + (
         LABEL_MARGIN_EXTRA + label_offset if has_labels else 0)
     panel_width = 2 * (RING_RADIUS + margin)
-    legend_extent = _legend_extent()
+    legend_extent = _legend_extent(with_segments)
     height = 2 * (RING_RADIUS + margin) + legend_extent
     width = panel_width * len(panels)
 
     body = []
-    for i, (label, loci, length, secondaries) in enumerate(panels):
+    for i, (label, loci, length, secondaries, *ring) in enumerate(panels):
         cx = i * panel_width + panel_width / 2
         cy = RING_RADIUS + margin
         body.append(_render_panel(
-            cx, cy, loci, length, label, secondaries, label_offset))
-    body.append(_render_legend(10, height - legend_extent + 10))
+            cx, cy, loci, length, label, secondaries, label_offset,
+            ring[0] if ring else ()))
+    body.append(_render_legend(
+        10, height - legend_extent + 10, with_segments))
 
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" '
@@ -712,14 +871,16 @@ def build_panels(
     if not length:
         return []
 
-    panels = [('path1', loci, length, secondaries)]
-    segments = plastid_path2_segments(metadata)
-    if segments is not None:
-        panels.append((
-            'path2', remap_to_path2(loci, segments), length,
-            remap_to_path2(secondaries, segments),
-        ))
-    return panels
+    segments = plastid_segments(metadata, length)
+    if segments is None:
+        return [('path1', loci, length, secondaries)]
+    return [
+        ('path1', loci, length, secondaries,
+         segment_ring(segments, 'path1')),
+        ('path2', remap_to_path2(loci, segments), length,
+         remap_to_path2(secondaries, segments),
+         segment_ring(segments, 'path2')),
+    ]
 
 
 def run(

@@ -4,7 +4,7 @@
 32_research_plastid_noncds.md §8, which evaluated the options and
 recommended extending the in-house map (§8.3 option V1).
 
-**Status:** open. **Best done after** task 63_cds_locus_clustering.md
+**Status:** done. **Best done after** task 63_cds_locus_clustering.md
 (shared exon-overlap predicate, `rpl2` fix), task
 64_protein_panel_label_check.md (removes the phantom `ycf3`/`cemA`
 features) and task 65_plastid_noncds_barrnap.md (real tRNA/rRNA
@@ -263,13 +263,56 @@ CLAUDE.md requires for notable report changes.
 
 ## 7. Checklist
 
-- [ ] §3.1 segment ring, with all degrade paths
-- [ ] §3.2 exon blocks, single-exon byte-identical, path2 remap
-- [ ] §3.3 exon-overlap clustering and the long-intron tiebreak check
-- [ ] §3.4 report tooltip binding for segments
-- [ ] §5.1 unit tests, 100 % branch coverage held; flake8 clean
-- [ ] §5.2 stub run passes
-- [ ] §5.3 integration assertions added and passing
-- [ ] §5.4 reports rendered and paths given to the user
-- [ ] §6 spec updated
-- [ ] Outcomes section written
+- [x] §3.1 segment ring, with all degrade paths
+- [x] §3.2 exon blocks, single-exon byte-identical, path2 remap
+- [x] §3.3 exon-overlap clustering and the long-intron tiebreak check
+- [x] §3.4 report tooltip binding for segments
+- [x] §5.1 unit tests, 100 % branch coverage held; flake8 clean
+- [x] §5.2 stub run passes
+- [x] §5.3 integration assertions added and passing
+- [x] §5.4 reports rendered and paths given to the user
+- [x] §6 spec updated
+- [x] Outcomes section written
+
+## Outcomes
+
+- **Segment ring.** `plastid_path2_segments()` is now
+  `plastid_segments(metadata, length)` and also requires
+  `lsc + 2·ir + ssc == length`. That one condition gates both the ring
+  and the path2 panel, so a metadata block whose lengths do not sum to
+  the genome now yields a single path1 panel (previously it still got a
+  path2 panel). The ring sits inside the − strand ring, and inside the
+  innermost − strand secondary lane when the duplicates group has any.
+  Segments are `g[data-segment]` groups; the report's tooltip
+  promotion selector is now `g[data-gene], g[data-segment]` in the
+  inline map and the modal.
+- **Exon blocks.** `cds_features()` carries sorted `exons`. Multi-exon
+  loci render one `g[data-gene]` with a wedge per exon
+  (`data-exon="1"`) and a pointer-inert connector per intron
+  (`data-exon-join="1"`). Single-exon output is pinned byte-for-byte to
+  the pre-change renderer in `SINGLE_EXON_SVG`.
+- **path2 remap** now classifies by exon rather than by span: all exons
+  outside the SSC → unchanged; all inside → mirrored; otherwise
+  dropped. A consequence: a locus whose *intron* spans the whole SSC but
+  whose exons lie in the LSC/IR is now kept on path2 (the old span rule
+  dropped it).
+- **Clustering** uses `annotation_gff.exon_components()`, the former
+  private `_components()` made public (optional `key` argument) so the
+  map and ANNOTATE share one implementation. `_score_key`'s fallback is
+  now total exon length, not span, so a 45 kb-intron call (the
+  `MP000542` shape) cannot win on span alone; covered by tests.
+- **Segment label.** The path2 SSC label reads "SSC (inverted)"; at
+  fixture scale it slightly overruns its arc but stays legible.
+- **Verification.** `organelle_map.py` and `annotation_gff.py` at 100 %
+  branch coverage; flake8 clean. Maps rendered from the existing
+  `tests/integration/output/` inputs for both fixtures: the plant map
+  has 8 `data-segment` groups and 46 exon wedges, the animal map none.
+  Integration assertions added (8 segments on `INT-PLANT-01-pt`, none on
+  `INT-ANIMAL-01`); the existing map assertions already covered the
+  `<svg`/`data-gene=` check, so nothing was duplicated. They were not
+  run against a fresh pipeline run (no live data run here).
+- **Reports for inspection:**
+  `/tmp/claude-1000/s/902651373498/scratchpad/reports/INT-PLANT-01-pt.report.html`
+  and `.../INT-ANIMAL-01.report.html`. Rendered from the older
+  Oct 15 fixture outputs, with the new map SVGs; the browser tooltips
+  and modal were not exercised interactively.

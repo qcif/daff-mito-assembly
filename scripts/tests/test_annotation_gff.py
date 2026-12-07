@@ -284,7 +284,7 @@ class ClusterLociTests(unittest.TestCase):
                 exons = [(starts[0], first_end),
                          (starts[1], starts[1] + rng.randint(0, 12))]
                 recs.append(rec("g", "c", "+", exons, 0.5, str(n)))
-            comps = agff._components(recs)
+            comps = agff.exon_components(recs)
             where = {r["mrna_id"]: i for i, c in enumerate(comps)
                      for r in c}
             for a in recs:

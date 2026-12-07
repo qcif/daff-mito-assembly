@@ -404,9 +404,9 @@
   </div>
   <script>
   bindSvgModalMoveRestore('mapModal', 'organelle-map', 'organelle-map-modal-body');
-  promoteSvgTitleTooltips('organelle-map', 'g[data-gene]', 'map-tooltip');
+  promoteSvgTitleTooltips('organelle-map', 'g[data-gene], g[data-segment]', 'map-tooltip');
   hideSvgTooltipsAroundModal(
-    'organelle-map', 'organelle-map-modal-body', 'g[data-gene]', 'mapModal');
+    'organelle-map', 'organelle-map-modal-body', 'g[data-gene], g[data-segment]', 'mapModal');
   </script>
   {% endif %}
 

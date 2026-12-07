@@ -12,7 +12,7 @@ Cases:
      non-overlapping calls stay separate.
   5. genome_length: plastid substitution path1_len; contigs_selected
      fallback; max-feature-end fallback; None when nothing is known.
-  6. plastid_path2_segments: no canonicalisation block, substitution not
+  6. plastid_segments: no canonicalisation block, substitution not
      applied, incomplete segment lengths, and the valid case.
   7. remap_to_path2: feature entirely in LSC/IR unchanged; feature in
      SSC mirrored + strand-flipped; boundary-spanning feature dropped.
@@ -418,25 +418,25 @@ class GenomeLengthTests(unittest.TestCase):
 class PlastidPath2SegmentsTests(unittest.TestCase):
 
     def test_no_canonicalisation_block(self):
-        self.assertIsNone(om.plastid_path2_segments({}))
+        self.assertIsNone(om.plastid_segments({}))
 
     def test_substitution_not_applied(self):
         metadata = {'plastid_canonicalisation': {
             'substitution_applied': False}}
-        self.assertIsNone(om.plastid_path2_segments(metadata))
+        self.assertIsNone(om.plastid_segments(metadata))
 
     def test_incomplete_segment_lengths(self):
         metadata = {'plastid_canonicalisation': {
             'substitution_applied': True, 'lsc_len': 90000,
             'ir_len': None, 'ssc_len': 15000}}
-        self.assertIsNone(om.plastid_path2_segments(metadata))
+        self.assertIsNone(om.plastid_segments(metadata))
 
     def test_valid_segments(self):
         metadata = {'plastid_canonicalisation': {
             'substitution_applied': True, 'lsc_len': 90000,
             'ir_len': 25000, 'ssc_len': 15000}}
         self.assertEqual(
-            om.plastid_path2_segments(metadata), (90000, 25000, 15000))
+            om.plastid_segments(metadata), (90000, 25000, 15000))
 
 
 class RemapToPath2Tests(unittest.TestCase):
@@ -1010,3 +1010,247 @@ class MainTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── task 66: segment ring, exon blocks, exon-overlap clustering ──────
+
+SINGLE_EXON_SVG = (
+    '<g data-gene="cox1" data-kind="CDS" data-source="miniprot">'
+    '<title>cox1\nCDS | c1:101-400 (+)\nsource: miniprot\n'
+    'pident=90.0 qcovhsp=80.0 bitscore=100.0</title>'
+    '<path d="M 332.84 17.16 A 226.00 226.00 0 0 1 332.84 382.84 '
+    'L 321.08 366.66 A 206.00 206.00 0 0 0 321.08 33.34 Z" '
+    'fill="#4C78A8" stroke="#ffffff" stroke-width="0.5"/></g>'
+)
+
+
+def _locus66(start, end, strand='+', exons=None, gene='clpP', **extra):
+    locus = {
+        'seqid': 'path1', 'source': 'miniprot', 'kind': 'CDS',
+        'strand': strand, 'start': start, 'end': end, 'gene': gene,
+        'pident': None, 'qcovhsp': None, 'bitscore': None,
+        'alt_genes': [], **extra,
+    }
+    if exons is not None:
+        locus['exons'] = exons
+    return locus
+
+
+class SegmentRingTests(unittest.TestCase):
+
+    SEGMENTS = (300, 50, 100)  # genome length 500
+
+    def _metadata(self, **canon):
+        block = {
+            'substitution_applied': True, 'path1_len': 500,
+            'lsc_len': 300, 'ir_len': 50, 'ssc_len': 100, **canon,
+        }
+        return {'plastid_canonicalisation': block}
+
+    def _svg(self, canon_overrides=None, metadata=None):
+        tmp = Path(tempfile.mkdtemp())
+        gff = _write(tmp, 'a.gff', (
+            "c1\tminiprot\tmRNA\t10\t100\t.\t+\t.\tID=MP1;Target=x_cox1 1 3\n"
+            "c1\tminiprot\tCDS\t10\t100\t.\t+\t0\tParent=MP1\n"))
+        meta = metadata if metadata is not None else self._metadata(
+            **(canon_overrides or {}))
+        meta_path = _write(tmp, 'm.json', json.dumps(meta))
+        out = tmp / 'out.svg'
+        om.run(gff, None, meta_path, out)
+        return out.read_text()
+
+    def test_segment_ring_coordinates(self):
+        ring = om.segment_ring(self.SEGMENTS, 'path1')
+        self.assertEqual(
+            [(s['name'], s['start'], s['end']) for s in ring],
+            [('LSC', 1, 300), ('IRb', 301, 350),
+             ('SSC', 351, 450), ('IRa', 451, 500)])
+        self.assertFalse(any(s['inverted'] for s in ring))
+
+    def test_ring_drawn_with_four_segment_groups_per_panel(self):
+        svg = self._svg()
+        for name in ('LSC', 'IRb', 'SSC', 'IRa'):
+            self.assertEqual(svg.count(f'data-segment="{name}"'), 2)
+        self.assertNotIn('data-gene="LSC"', svg)
+
+    def test_ir_copies_share_a_fill_and_others_differ(self):
+        fills = {
+            name: re.search(
+                rf'data-segment="{name}"><title>.*?fill="(#\w+)"', svg_,
+                re.S).group(1)
+            for svg_ in [self._svg()]
+            for name in ('LSC', 'IRb', 'SSC', 'IRa')
+        }
+        self.assertEqual(fills['IRa'], fills['IRb'])
+        self.assertEqual(len({fills['LSC'], fills['SSC'], fills['IRa']}), 3)
+
+    def test_tooltip_text(self):
+        svg = self._svg()
+        self.assertIn(
+            'IRb (inverted repeat)\npath1:301-350\n50 bp', svg)
+
+    def test_legend_gains_segment_entries(self):
+        svg = self._svg()
+        self.assertIn('IR (IRa, IRb)', svg)
+        self.assertIn('LSC</text>', svg)
+
+    def test_path2_ssc_notes_inversion(self):
+        svg = self._svg()
+        self.assertIn('SSC (small single copy)\npath2:351-450\n100 bp\n'
+                      'inverted relative to path1', svg)
+        self.assertIn('SSC (inverted)', svg)
+        self.assertEqual(svg.count('inverted relative to path1'), 1)
+
+    def _assert_no_ring(self, svg):
+        self.assertIn('<svg', svg)
+        self.assertNotIn('data-segment', svg)
+        self.assertNotIn('IR (IRa, IRb)', svg)
+        self.assertNotIn('path2', svg)
+
+    def test_no_ring_when_substitution_withheld(self):
+        self._assert_no_ring(self._svg({'substitution_applied': False}))
+
+    def test_no_ring_for_non_canonical_branch(self):
+        metadata = {
+            'plastid_canonicalisation': {
+                'branch': 'non_canonical', 'path1_len': 500},
+            'contigs_selected': ['c1'],
+            'contigs': [{'contig_id': 'c1', 'length_bp': 500}],
+        }
+        self._assert_no_ring(self._svg(metadata=metadata))
+
+    def test_no_ring_when_lengths_missing(self):
+        self._assert_no_ring(self._svg({'ssc_len': None}))
+
+    def test_no_ring_when_lengths_not_integers(self):
+        self._assert_no_ring(self._svg({'lsc_len': '300'}))
+
+    def test_no_ring_when_lengths_do_not_sum(self):
+        self._assert_no_ring(self._svg({'ssc_len': 99}))
+
+    def test_no_ring_for_non_plastid_target(self):
+        metadata = {
+            'contigs_selected': ['c1'],
+            'contigs': [{'contig_id': 'c1', 'length_bp': 500}],
+        }
+        self._assert_no_ring(self._svg(metadata=metadata))
+
+    def test_ring_clears_minus_strand_secondary_lanes(self):
+        plain = om._segment_radii([])
+        secondary = {
+            'strand': '-', 'exons': [(10, 20)], 'start': 10, 'end': 20}
+        with_lane = om._segment_radii([secondary])
+        self.assertLess(with_lane[1], plain[1])
+        # A + strand secondary does not move the ring.
+        plus = {**secondary, 'strand': '+'}
+        self.assertEqual(om._segment_radii([plus]), plain)
+
+    def test_segment_ring_inside_minus_strand_ring(self):
+        r_inner, r_outer = om._segment_radii([])
+        self.assertLess(r_outer, om._ring_radii('-')[0])
+
+
+class ExonBlockTests(unittest.TestCase):
+
+    def test_single_exon_locus_is_byte_identical(self):
+        locus = _locus66(
+            101, 400, gene='cox1', seqid='c1', pident=90.0,
+            qcovhsp=80.0, bitscore=100.0, is_barcode=False)
+        self.assertEqual(
+            om._render_feature(200, 200, locus, 1000), SINGLE_EXON_SVG)
+        with_exon = {**locus, 'exons': [(101, 400)]}
+        self.assertEqual(
+            om._render_feature(200, 200, with_exon, 1000),
+            SINGLE_EXON_SVG)
+
+    def test_multi_exon_locus_group(self):
+        locus = _locus66(
+            71901, 73900, strand='-',
+            exons=[(71901, 72126), (72750, 73042), (73830, 73900)])
+        svg = om._render_feature(200, 200, locus, 150000)
+        self.assertEqual(svg.count('<g '), 1)
+        self.assertEqual(svg.count('data-exon="1"'), 3)
+        self.assertEqual(svg.count('data-exon-join="1"'), 2)
+        self.assertIn('pointer-events="none"', svg)
+        self.assertIn(
+            'CDS | path1:71901-73900 (-) | 3 exons\n'
+            'exons: 71901-72126, 72750-73042, 73830-73900\n'
+            'source: miniprot', svg)
+
+    def test_cds_features_carry_sorted_exons(self):
+        tmp = Path(tempfile.mkdtemp())
+        gff = _write(tmp, 'a.gff', (
+            "c1\tminiprot\tmRNA\t10\t90\t.\t+\t.\tID=MP1;Target=x_clpP 1 3\n"
+            "c1\tminiprot\tCDS\t70\t90\t.\t+\t0\tParent=MP1\n"
+            "c1\tminiprot\tCDS\t10\t30\t.\t+\t0\tParent=MP1\n"))
+        [feat] = om.cds_features(gff, {})
+        self.assertEqual(feat['exons'], [(10, 30), (70, 90)])
+
+
+class RemapExonTests(unittest.TestCase):
+
+    SEGMENTS = (100, 20, 30)  # SSC at [121, 150]
+
+    def test_ssc_internal_multi_exon_mirrored_and_reordered(self):
+        locus = _locus66(
+            122, 148, exons=[(122, 125), (140, 148)])
+        [out] = om.remap_to_path2([locus], self.SEGMENTS)
+        self.assertEqual(out['exons'], [(123, 131), (146, 149)])
+        self.assertEqual((out['start'], out['end']), (123, 149))
+        self.assertEqual(out['strand'], '-')
+
+    def test_exon_straddling_boundary_dropped_from_path2_kept_path1(self):
+        locus = _locus66(100, 130, exons=[(100, 110), (118, 130)])
+        self.assertEqual(om.remap_to_path2([locus], self.SEGMENTS), [])
+        panels = [('path1', [locus], 200, [])]
+        self.assertIn('data-gene="clpP"', om.render_svg(panels))
+
+    def test_exons_split_across_ssc_boundary_dropped(self):
+        locus = _locus66(110, 130, exons=[(110, 112), (125, 130)])
+        self.assertEqual(om.remap_to_path2([locus], self.SEGMENTS), [])
+
+    def test_intron_spanning_ssc_kept_unchanged(self):
+        locus = _locus66(10, 160, exons=[(10, 20), (150 + 5, 160)])
+        [out] = om.remap_to_path2([locus], self.SEGMENTS)
+        self.assertEqual(out, locus)
+
+
+class ExonClusterTests(unittest.TestCase):
+
+    def _cds(self, gene, start, end, exons=None, **kw):
+        return {
+            'seqid': 'c1', 'source': 'miniprot', 'kind': 'CDS',
+            'strand': '+', 'start': start, 'end': end, 'gene': gene,
+            'pident': None, 'qcovhsp': None, 'bitscore': None,
+            'exons': exons or [(start, end)], **kw,
+        }
+
+    def test_call_inside_an_intron_is_a_separate_locus(self):
+        spliced = self._cds(
+            'rpl2', 100, 5000, exons=[(100, 200), (4900, 5000)])
+        nested = self._cds('rps19', 1000, 1300)
+        loci = om.cluster_loci([spliced, nested], [])
+        self.assertEqual(
+            sorted(locus['gene'] for locus in loci), ['rpl2', 'rps19'])
+
+    def test_overlapping_exons_still_cluster(self):
+        a = self._cds('rpl2', 100, 5000, exons=[(100, 200), (4900, 5000)])
+        b = self._cds('rpl2b', 150, 300)
+        loci = om.cluster_loci([a, b], [])
+        self.assertEqual(len(loci), 1)
+        self.assertEqual(loci[0]['alt_genes'], ['rpl2b'])
+
+    def test_long_intron_call_does_not_win_on_span(self):
+        long_intron = self._cds(
+            'rpl2', 100, 45000, exons=[(100, 200), (44900, 45000)])
+        compact = self._cds('rpl2', 100, 700, exons=[(100, 700)])
+        [locus] = om.cluster_loci([long_intron, compact], [])
+        self.assertEqual(locus['end'], 700)
+
+    def test_well_scored_compact_call_beats_poorly_scored_long_one(self):
+        long_intron = self._cds(
+            'rpl2', 100, 45000, exons=[(100, 200), (44900, 45000)])
+        compact = self._cds(
+            'rpl2', 100, 700, pident=80.0, bitscore=150.0)
+        [locus] = om.cluster_loci([long_intron, compact], [])
+        self.assertEqual(locus['end'], 700)
