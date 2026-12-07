@@ -550,11 +550,14 @@ def _secondary_lanes(secondaries: list) -> list:
     lanes = []
     for locus in secondaries:
         strand_lanes = placed.setdefault(locus['strand'], [])
-        for lane, exons in enumerate(strand_lanes):
-            if not exons_overlap(exons, locus['exons']):
-                break
-        else:
-            lane = len(strand_lanes)
+        lane = next(
+            (
+                i for i, exons in enumerate(strand_lanes)
+                if not exons_overlap(exons, locus['exons'])
+            ),
+            len(strand_lanes),
+        )
+        if lane == len(strand_lanes):
             strand_lanes.append([])
         strand_lanes[lane].extend(locus['exons'])
         lanes.append(lane)
