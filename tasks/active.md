@@ -1,0 +1,1 @@
+- 66_plastid_map_structure branch:task-66-plastid-map worktree:.claude/worktrees/task-66-plastid-map
