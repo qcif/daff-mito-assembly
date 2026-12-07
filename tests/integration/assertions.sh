@@ -1551,6 +1551,29 @@ if [[ -s "$plant_map" ]]; then
     fi
 fi
 
+# Plastid segment ring (task 66): INT-PLANT-01-pt draws four
+# data-segment groups per panel (path1 + path2); INT-ANIMAL-01 has no
+# quadripartite structure and draws none. Multi-exon genes are one
+# data-gene group each.
+if [[ -s "$plant_map" ]]; then
+    n_segments=$(grep -o 'data-segment=' "$plant_map" | wc -l)
+    if [[ "$n_segments" -eq 8 ]]; then
+        echo "OK:   INT-PLANT-01-pt map has four segment groups per panel"
+    else
+        echo "FAIL: INT-PLANT-01-pt map has $n_segments data-segment groups, expected 8"
+        FAILED=1
+    fi
+fi
+animal_map="$OUTDIR/INT-ANIMAL-01/annotation/INT-ANIMAL-01.map.svg"
+if [[ -s "$animal_map" ]]; then
+    if grep -q 'data-segment=' "$animal_map"; then
+        echo "FAIL: INT-ANIMAL-01 map draws a plastid segment ring"
+        FAILED=1
+    else
+        echo "OK:   INT-ANIMAL-01 map has no plastid segment ring"
+    fi
+fi
+
 # --- Intake integrity (task 61) ---
 # Every valid fixture reports intake `valid` with the expected record
 # count (expected/<target>/intake.json); INT-CORRUPT-01, a truncated

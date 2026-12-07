@@ -395,15 +395,26 @@
       {% endif %}
 
       {% if assembly_view.known_gaps %}
-      <div class="alert alert-info" id="annotation-known-gaps">
-        <strong>Known limitations of this annotation</strong>
-        <span class="text-muted">— gaps of the annotation method, not
-        problems with this sample.</span>
-        <ul class="mb-0 mt-2">
-          {% for gap in assembly_view.known_gaps %}
-          <li data-gap-code="{{ gap.code }}">{{ gap.text }}</li>
-          {% endfor %}
-        </ul>
+      <div class="alert alert-info py-2" id="annotation-known-gaps">
+        <a class="text-reset text-decoration-none d-block"
+          data-bs-toggle="collapse" href="#annotation-known-gaps-body"
+          role="button" aria-expanded="false"
+          aria-controls="annotation-known-gaps-body">
+          <strong>Known limitations of this annotation</strong>
+          <span class="text-muted">({{ assembly_view.known_gaps | length }})</span>
+          <svg class="collapse-chevron float-end" xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 512 512" style="width: 1rem" fill="currentColor"
+            aria-hidden="true"><!--!Font Awesome Free - chevron down --><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg>
+        </a>
+        <div class="collapse" id="annotation-known-gaps-body">
+          <p class="text-muted mt-2 mb-0">Gaps of the annotation method, not
+          problems with this sample.</p>
+          <ul class="mb-0 mt-2">
+            {% for gap in assembly_view.known_gaps %}
+            <li data-gap-code="{{ gap.code }}">{{ gap.text }}</li>
+            {% endfor %}
+          </ul>
+        </div>
       </div>
       {% endif %}
 
@@ -433,9 +444,9 @@
   </div>
   <script>
   bindSvgModalMoveRestore('mapModal', 'organelle-map', 'organelle-map-modal-body');
-  promoteSvgTitleTooltips('organelle-map', 'g[data-gene]', 'map-tooltip');
+  promoteSvgTitleTooltips('organelle-map', 'g[data-gene], g[data-segment]', 'map-tooltip');
   hideSvgTooltipsAroundModal(
-    'organelle-map', 'organelle-map-modal-body', 'g[data-gene]', 'mapModal');
+    'organelle-map', 'organelle-map-modal-body', 'g[data-gene], g[data-segment]', 'mapModal');
   </script>
   {% endif %}
 

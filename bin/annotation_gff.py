@@ -145,10 +145,11 @@ def _winner_key(rec: dict) -> tuple:
     )
 
 
-def _components(recs: list) -> list:
+def exon_components(recs: list, key: str = "cds") -> list:
     """Connected components of ``exons_overlap`` over same-strand
     records on one contig, found by sweeping the sorted exons: records
-    whose exons fall in one merged run are joined."""
+    whose exons fall in one merged run are joined. ``key`` names the
+    field holding each record's (start, end) exon pairs."""
     parent = list(range(len(recs)))
 
     def find(i):
@@ -158,7 +159,7 @@ def _components(recs: list) -> list:
         return i
 
     exons = sorted(
-        (s, e, i) for i, rec in enumerate(recs) for s, e in rec["cds"])
+        (s, e, i) for i, rec in enumerate(recs) for s, e in rec[key])
     run_end = None
     run_owner = None
     for start, end, i in exons:
@@ -198,7 +199,7 @@ def cluster_loci(records: list, gene_key) -> dict:
     for (gene, _seqid, _strand), recs in groups.items():
         winners_by_gene.setdefault(gene, []).extend(
             min(component, key=_winner_key)
-            for component in _components(recs)
+            for component in exon_components(recs)
         )
     for gene, winners in winners_by_gene.items():
         kept = _drop_opposite_strand(winners)
