@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 760" width="100%" font-family="Helvetica, Arial, sans-serif">
+<rect width="1180" height="760" fill="#ffffff"/>
+<text x="30" y="36" font-size="22" font-weight="700" fill="#222">Reading a chloroplast assembly graph</text>
+<text x="30" y="58" font-size="13" fill="#555">A typical land-plant chloroplast (about 155 kb) assembles into three pieces: one big loop, one long line, one small loop.</text>
+<g transform="translate(30,70) scale(0.95)"><g fill="none" stroke="black" stroke-width="1" fill-rule="evenodd" stroke-linecap="square" stroke-linejoin="bevel" >
+
+<g fill="#ffffff" fill-opacity="1" stroke="none" transform="matrix(1,0,0,1,0,0)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+<rect x="0" y="0" width="800" height="600"/>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,0,0)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,0,0)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="0.705882" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+<path vector-effect="none" fill-rule="evenodd" d="M275.192,67.6972 C272.09,71.619 266.755,69.2096 264.424,73.6325 "/>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="0.705882" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+<path vector-effect="none" fill-rule="evenodd" d="M264.424,73.6325 C266.755,69.2096 262.174,66.1048 263.627,61.3207 "/>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="0.705882" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+<path vector-effect="none" fill-rule="evenodd" d="M170.908,196.114 C167.033,199.273 163.729,200.824 158.875,202.024 "/>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="0.705882" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+<path vector-effect="none" fill-rule="evenodd" d="M177,210 C176,205 173,200 170.908,196.114 "/>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="#a9d3a0" fill-opacity="1" stroke="none" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+<path vector-effect="none" fill-rule="nonzero" d="M266.635,74.7985 L253.143,100.388 C253.124,100.426 253.103,100.463 253.081,100.5 L253.081,100.499 L237.816,126.188 C237.786,126.239 237.754,126.289 237.72,126.337 L237.72,126.337 L220.093,151.705 C220.046,151.772 219.996,151.837 219.943,151.9 L219.943,151.9 L199.247,176.187 C199.149,176.302 199.041,176.408 198.924,176.503 L198.924,176.503 L172.488,198.051 L169.329,194.176 L195.765,172.628 L197.344,174.565 L195.442,172.944 L216.137,148.657 L218.04,150.278 L215.987,148.852 L233.614,123.484 L235.667,124.911 L233.518,123.634 L248.783,97.9453 L250.932,99.2224 L248.72,98.0564 L262.212,72.4666 L266.635,74.7985 Z "/>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="0.3" stroke-linecap="square" stroke-linejoin="round" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+<path vector-effect="none" fill-rule="evenodd" d="M266.635,74.7985 L253.143,100.388 L253.113,100.445 L253.081,100.5 L253.081,100.499 L237.816,126.188 L237.77,126.264 L237.72,126.337 L237.72,126.337 L220.093,151.705 L220.02,151.804 L219.943,151.9 L219.943,151.9 L199.247,176.187 L199.093,176.352 L198.924,176.503 L198.924,176.503 L172.488,198.051 L169.329,194.176 L195.589,172.771 L216.057,148.75 L233.564,123.557 L248.75,98 L262.212,72.4666 L266.635,74.7985 Z "/>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="#e6c58f" fill-opacity="1" stroke="none" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+<path vector-effect="none" fill-rule="nonzero" d="M261.235,60.594 L267.93,38.5561 C268.104,37.9815 268.479,37.4954 268.973,37.1782 L268.973,37.1784 L287.346,25.3956 C287.735,25.1451 288.198,25 288.695,25 C290.076,25 291.195,26.1193 291.195,27.5 C291.195,28.8807 290.076,30 288.695,30 C288.292,30 287.91,29.9043 287.573,29.7345 L291.194,27.4122 L291.971,49.5507 C291.972,49.5798 291.973,49.6091 291.973,49.6385 C291.973,50.2243 291.771,50.7631 291.434,51.1893 L291.434,51.1892 L277.153,69.2479 L273.231,66.1464 L287.512,48.0877 L289.473,49.6385 L286.975,49.7262 L286.197,27.5878 L288.695,27.5 L290.045,29.6044 L271.672,41.3872 L270.322,39.2828 L272.715,40.0095 L266.019,62.0474 L261.235,60.594 Z "/>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="0.3" stroke-linecap="square" stroke-linejoin="round" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+<path vector-effect="none" fill-rule="evenodd" d="M261.235,60.594 L267.93,38.5561 L268.332,37.7706 L268.973,37.1782 L268.973,37.1784 L287.346,25.3956 L287.98,25.1039 L288.695,25 L290.463,25.7322 L291.166,27.4299 L291.194,27.4122 L291.971,49.5507 L291.973,49.5945 L291.973,49.6385 L291.83,50.4738 L291.434,51.1893 L291.434,51.1892 L277.153,69.2479 L273.231,66.1464 L286.942,48.8082 L286.351,31.9734 L272.447,40.8903 L266.019,62.0474 L261.235,60.594 Z "/>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke-linecap="butt" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)" font-family="Helvetica"><path d="M158.9,202 C115,135 25,115 27,190 C29,258 150,265 177,210" stroke="#000" stroke-width="6.4"/><path d="M158.9,202 C115,135 25,115 27,190 C29,258 150,265 177,210" stroke="#9db8dc" stroke-width="5.6"/></g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(2.71398,0,0,2.71398,-30.1288,-30.1288)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+
+<g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,0,0)"
+font-family="Helvetica" font-size="12" font-weight="400" font-style="normal" 
+>
+</g>
+</g>
+</g>
+<text x="150" y="505" text-anchor="start" font-size="20" font-weight="700" fill="#3b5f8f">LSC</text><text x="150" y="525" text-anchor="start" font-size="13" fill="#333">Large single copy</text><text x="150" y="542" text-anchor="start" font-size="13" fill="#333">~86 kb</text><text x="150" y="559" text-anchor="start" font-size="13" fill="#333">Most of the genes live here</text>
+<line x1="145" y1="545" x2="84" y2="545" stroke="#3b5f8f" stroke-width="1.5"/><circle cx="84" cy="545" r="3.5" fill="#3b5f8f"/>
+<text x="740" y="360" text-anchor="start" font-size="20" font-weight="700" fill="#3f7f35">IR</text><text x="740" y="380" text-anchor="start" font-size="13" fill="#333">Inverted repeat, ~25 kb</text><text x="740" y="397" text-anchor="start" font-size="13" fill="#333">Drawn once, but the genome</text><text x="740" y="414" text-anchor="start" font-size="13" fill="#333">passes through it twice (IRa and IRb)</text><text x="740" y="431" text-anchor="start" font-size="13" fill="#333">so every gene in it appears twice</text>
+<line x1="735" y1="370" x2="562" y2="427" stroke="#3f7f35" stroke-width="1.5"/><circle cx="562" cy="427" r="3.5" fill="#3f7f35"/>
+<text x="430" y="112" text-anchor="start" font-size="20" font-weight="700" fill="#9a6a1c">SSC</text><text x="430" y="132" text-anchor="start" font-size="13" fill="#333">Small single copy</text><text x="430" y="149" text-anchor="start" font-size="13" fill="#333">~18 kb</text><text x="430" y="166" text-anchor="start" font-size="13" fill="#333">Joins the opposite end of the IR</text>
+<line x1="600" y1="128" x2="695" y2="156" stroke="#9a6a1c" stroke-width="1.5"/><circle cx="695" cy="156" r="3.5" fill="#9a6a1c"/>
+<text x="480" y="600" font-size="12" fill="#666">Both ends of the LSC join the same end of the IR</text>
+<text x="960" y="485" font-size="14" font-weight="700" text-anchor="middle" fill="#222">The same genome as a ring</text>
+<path d="M 961.8 520.0 A 70 70 0 1 1 936.5 655.9" fill="none" stroke="#9db8dc" stroke-width="16"/>
+<path d="M 933.2 654.7 A 70 70 0 0 1 891.5 604.5" fill="none" stroke="#a9d3a0" stroke-width="16"/>
+<path d="M 890.9 601.0 A 70 70 0 0 1 899.5 554.9" fill="none" stroke="#e6c58f" stroke-width="16"/>
+<path d="M 901.3 551.9 A 70 70 0 0 1 958.2 520.0" fill="none" stroke="#a9d3a0" stroke-width="16"/>
+<text x="1050" y="607" font-size="13" font-weight="700" text-anchor="middle" fill="#3b5f8f">LSC</text>
+<text x="889" y="649" font-size="13" font-weight="700" text-anchor="middle" fill="#3f7f35">IRb</text>
+<text x="870" y="573" font-size="13" font-weight="700" text-anchor="middle" fill="#9a6a1c">SSC</text>
+<text x="915" y="510" font-size="13" font-weight="700" text-anchor="middle" fill="#3f7f35">IRa</text>
+<text x="960" y="594" font-size="12" text-anchor="middle" fill="#555">155 kb</text>
+<text x="960" y="715" font-size="12" text-anchor="middle" fill="#555">LSC → IRb → SSC → IRa, then back to LSC</text>
+<rect x="30" y="690" width="1120" height="50" rx="6" fill="#f3f5f8" stroke="#d5dbe3"/><text x="46" y="712" font-size="13" fill="#333">In the report the graph is coloured by what each piece is binned as (target, secondary, off-target), not by segment; the colours here are only for this guide.</text><text x="46" y="731" font-size="13" fill="#333">Three pieces in this arrangement is the expected shape for a typical plastid. Segment lengths are example values and vary between species.</text>
+</svg>

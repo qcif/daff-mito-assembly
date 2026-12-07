@@ -213,11 +213,39 @@
         body (§3.7) so the fullscreen view keeps its key too.
       #}
       {{ render_graph_colour_key(assembly_view.graph_colour_key) }}
+      {% if metadata.organelle == 'pt' %}
+      <button type="button" class="btn btn-sm btn-outline-secondary"
+        data-bs-toggle="modal" data-bs-target="#plastidGraphGuideModal">
+        Info: reading a chloroplast graph
+      </button>
+      {% endif %}
       {% else %}
       <p class="text-muted">Assembly graph not available for this sample.</p>
       {% endif %}
     </div>
   </div>
+
+  {% if graph_svg and metadata.organelle == 'pt' %}
+  <div class="modal fade" id="plastidGraphGuideModal" tabindex="-1"
+    aria-labelledby="plastidGraphGuideModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="plastidGraphGuideModalLabel">
+            Reading a chloroplast assembly graph
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"
+            aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div style="width: 100%;">
+            {{ static.img['plastid-graph-annotated.svg'] | safe }}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
 
   <div class="modal fade" id="contigStatsModal" tabindex="-1"
     aria-labelledby="contigStatsModalLabel" aria-hidden="true">
