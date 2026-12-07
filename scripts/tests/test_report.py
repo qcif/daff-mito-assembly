@@ -2568,11 +2568,12 @@ class TestMapTooltips(unittest.TestCase):
                 '<svg><g data-gene="cox1"><title>cox1</title></g></svg>')
             html = _render(base_metadata("ok"), organelle_map_svg=svg)
         self.assertIn(
-            "promoteSvgTitleTooltips('organelle-map', 'g[data-gene], g[data-segment]', "
-            "'map-tooltip')", html)
+            "promoteSvgTitleTooltips('organelle-map', "
+            "'g[data-gene], g[data-segment]', 'map-tooltip')", html)
         self.assertIn(
             "hideSvgTooltipsAroundModal(\n    'organelle-map', "
-            "'organelle-map-modal-body', 'g[data-gene], g[data-segment]', 'mapModal')",
+            "'organelle-map-modal-body', "
+            "'g[data-gene], g[data-segment]', 'mapModal')",
             html)
 
     def test_map_tooltip_js_not_called_when_map_absent(self):
