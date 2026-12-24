@@ -8,18 +8,6 @@ sections are unscheduled backlog.
 
 ## Carry-forward into future task briefs
 
-### Per-sample report — per-position coverage depth track
-
-- (task 43b, 2026-09-04) spec §6a.2's Assembly tab asks for a
-  per-contig coverage plot; no stage in this pipeline computes
-  per-position depth, so task 43b_report_stage_tabs.md renders
-  **per-contig mean coverage** (Flye's `assembly_info.txt`, one figure
-  per contig) as a bar chart instead — that is fully served by data in
-  hand. A real depth track needs a new alignment stage (e.g. a
-  `samtools depth` pass over the recruited reads against the selected
-  target contig) — a pipeline change, not a reporting one. Scope as its
-  own task if a real per-position track is wanted.
-
 ### Benchmark data (distinct from the fixtures below)
 
 - (2026-08-04) **Source a proper benchmark set.** The Tier 2 fixtures
@@ -180,13 +168,6 @@ sections are unscheduled backlog.
   against a real intron. Revisit if/when a `plant_mt` fixture that
   reaches this stage lands.
 
-- (task 63, 2026-10-22) **ORF validation passes barcodes whose length is
-  not a whole number of codons.** It drops frameshift ops before
-  translating (`codon_blocks`), so a barcode with an uncorrected indel
-  still validates (`INT-PLANT-01-pt`: `rbcL` 1,451 nt, `matK` 1,522,
-  `rpoB` 3,205). A `length_nt % 3` warning in `validation.tsv` may be
-  worth adding. Not added in task 63.
-
 ### Annotation (`ANNOTATE` / C8)
 
 - (task 39, 2026-09-01) **miniprot's `animal_mt` CDS calls over-extend
@@ -255,36 +236,16 @@ sections are unscheduled backlog.
   and Flye still varies between runs, so assembly length will not
   stabilise. Task 76's rotation stabilises coordinates, not length.
 
-- (task 68 progress review, 2026-10-16) **The `animal_mt` coverage gate
-  counts whole read bases** (`BASIS_TOTAL_RECRUITED` / nominal size),
-  so a read recruited on a 200 bp hit adds all of its length. Even
-  after task 68's panel masking, R3-barcode20 reads 76x (`ok`) against a true mt depth of about 23x
-  (`low_coverage`). Basing the `animal_mt` estimate on merged aligned
-  bases would fix the reported figure and the status without depending
-  on the panel. Re-check `INT-ANIMAL-01` bounds (it reads 294x on `v2026.10`,
-  against the gate's `max_allowed` of 300) and the clean-sample
-  ratios from task 68's Outcomes.
-
-- (task 76, 2026-10-21) **Follow-ups from animal_mt rotation.**
-  (a) A circular-aware C8 crosscheck, so an annotator call and a miniprot
-  call on either side of the origin count as agreeing; still worth having
-  as a safety net for `no_anchor` and `plant_mt` circles. (b) A
-  conventional start for `plant_pt` (`trnH-GUG` / start of LSC): C4's
-  `path1` is deterministic given the graph but not in the GenBank frame.
-  (c) Detecting and collapsing doubled contigs is done: see
-  [task 75](completed/75_circular_tandem_duplicate_contigs.md).
+- (task 76, 2026-10-21) **Follow-up from animal_mt rotation.** A
+  circular-aware C8 crosscheck, so an annotator call and a miniprot
+  call on either side of the origin count as agreeing; still worth
+  having as a safety net for `no_anchor` and `plant_mt` circles.
 
 - (task 75, 2026-10-22) **Follow-ups from tandem-duplicate collapse.**
-  (a) A generic "target longer than `expected_target_size.max_bp`" finding:
-  task 69 left `max_bp` unused, and a too-long target that is not a tandem
-  duplicate (a genuine expansion, or a chimera) is a separate question.
-  (b) Choose which copy to keep by annotation quality, or build a consensus
-  of the copies. (c) Tandem detection for `plant_pt` (C4 rebuilds the circle
-  from the graph) and `plant_mt` (genuine repeats). (d) Correct Flye's
-  per-contig coverage for the collapse; the reported figure is Flye's for
-  the doubled contig. (e) A run-report marker for collapsed samples. (f)
-  EXTRACT_BARCODES (C5) has no guard of its own against emitting one locus
-  twice from a single contig.
+  (a) Choose which copy to keep by annotation quality, or build a
+  consensus of the copies. (b) Tandem detection for `plant_pt` (C4
+  rebuilds the circle from the graph) and `plant_mt` (genuine
+  repeats).
 
 ## Open design questions
 
@@ -342,18 +303,6 @@ sections are unscheduled backlog.
   Confirm whether this pipeline's cache mode actually hashes `bin/`
   script contents into the task hash; if not, document that `-resume`
   isn't safe after editing `bin/*.py`.
-- (task 27, 2026-08-03) **The real `seqtk sample | gzip` subsample
-  branch in `bin/coverage_gate.py` (C2) is exercised by no test surface
-  at all.** Unit tests fake the tool boundary (necessarily — see
-  [task 27](completed/27_unit_test_boundary_mocking.md) §6);
-  `tests/integration/assertions.sh` checks only
-  `sample_status.json .status == "ok"`, which is identical for
-  passthrough and subsample, and no integration fixture appears to
-  exceed its `max_cov`. Two cheap options: assert
-  `coverage.json .subsampled` / `.pre_subsample_cov` in
-  `assertions.sh` so the branch actually taken is pinned, or force
-  subsampling in the integration profile via a
-  `--coverage_limits.animal_mt.max_cov` override or a fourth fixture.
 
 ### Azure (from task 57)
 
@@ -363,12 +312,6 @@ sections are unscheduled backlog.
 
 ### From task 61
 
-- **Wider optional joins into COLLATE.** Only the NanoPlot reports are
-  remainder joins. `ANNOTATE_GRAPH_SVG.graph` and `ORGANELLE_MAP.map` are
-  diagnostics that C6 already handles as absent, so a BandageNG or map
-  failure still drops the whole sample to `error`. Decide whether that
-  should degrade to a bundle with a warning instead (same right-only
-  filter pattern applies).
 - **Duplicate basenames in intake errors.** `intake.json` names files by
   basename. Two inputs in one row with the same name (different
   subdirectories) would be ambiguous in the report. Add the samplesheet
@@ -379,11 +322,8 @@ sections are unscheduled backlog.
 - **Run the intake check and launcher against the Lomandra upload on
   Azure** (task 61 §3.3, not done).
 
-
 ### From task 73
 
-- Report backlog: link `error` rows in `run-report.html` to their logs in
-  `errors/<PROCESS>/<sample_id>.*` (spec §6a.4 change).
 - A public example samplesheet with `az://` reads for wf5.yml's '?' link.
 - Capture logs of `VALIDATE_SAMPLESHEET` / `RUN_REPORT` (`terminate`
   strategy bypasses the closure) if operators ask for them.
