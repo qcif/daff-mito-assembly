@@ -976,6 +976,110 @@ class TestBuildMetadataAndBundle(unittest.TestCase):
                 jsonschema.validate(metadata, SCHEMA)
 
 
+class TestDiagnostics(TestBuildMetadataAndBundle):
+    """A missing report picture is recorded and changes nothing else."""
+
+    PRESENT = {"present": True, "unavailable_reason": None}
+    NOT_APPLICABLE = {
+        "present": False, "unavailable_reason": "not_applicable"}
+
+    def _full_args(self, **kwargs):
+        return self._args(
+            bin_metadata_json=write_json(
+                self.dir / "b.json", {"contigs_selected": ["c1"]}),
+            target_fasta=write(self.dir / "t.fasta", ">c1\nACGT\n"),
+            annotation_gff=write(self.dir / "a.gff", "##gff-version 3\n"),
+            barcodes_fasta=write(self.dir / "bc.fasta", ">COX1\nACGT\n"),
+            validation_tsv=write(
+                self.dir / "v.tsv", "gene\tstatus\nCOX1\tpass\n"),
+            **kwargs)
+
+    def _svg(self, name, text="<svg/>"):
+        return write(self.dir / name, text)
+
+    def _build(self, args):
+        import jsonschema
+        metadata = collate.build_metadata(args)
+        jsonschema.validate(metadata, SCHEMA)
+        return metadata
+
+    def test_both_present(self):
+        metadata = self._build(self._full_args(
+            graph_svg=self._svg("g.svg"),
+            organelle_map_svg=self._svg("m.svg")))
+        self.assertEqual(metadata["diagnostics"], {
+            "graph_svg": self.PRESENT, "organelle_map_svg": self.PRESENT})
+
+    def test_missing_pictures_keep_status_and_deliverables(self):
+        import os
+        cases = {
+            "graph": ({"organelle_map_svg": "m.svg"}, ["graph_svg"]),
+            "map": ({"graph_svg": "g.svg"}, ["organelle_map_svg"]),
+            "both": ({}, ["graph_svg", "organelle_map_svg"]),
+        }
+        for label, (given, lost) in cases.items():
+            with self.subTest(missing=label):
+                args = self._full_args(
+                    **{k: self._svg(v) for k, v in given.items()})
+                metadata = self._build(args)
+                self.assertEqual(metadata["sample_status"], "ok")
+                self.assertEqual(metadata["bundle"], "full")
+                for name, record in metadata["diagnostics"].items():
+                    if name not in lost:
+                        self.assertEqual(record, self.PRESENT)
+                        continue
+                    self.assertFalse(record["present"])
+                    for stage in collate.DIAGNOSTIC_STAGES[name][1]:
+                        self.assertIn(
+                            f"errors/{stage}/S1.err",
+                            record["unavailable_reason"])
+                out = self.dir / label
+                out.mkdir()
+                os.chdir(out)
+                try:
+                    collate.assemble_bundle(args, metadata)
+                finally:
+                    os.chdir(self.cwd)
+                for fname in (
+                    "organelle_assembly.fasta", "organelle_annotation.gff",
+                    "barcodes.fasta",
+                ):
+                    self.assertTrue((out / fname).is_file(), fname)
+
+    def test_empty_picture_does_not_point_at_an_error_log(self):
+        metadata = self._build(self._full_args(
+            graph_svg=self._svg("g.svg"),
+            organelle_map_svg=self._svg("m.svg", "")))
+        record = metadata["diagnostics"]["organelle_map_svg"]
+        self.assertFalse(record["present"])
+        self.assertIn(
+            "ORGANELLE_MAP stage ran but drew nothing",
+            record["unavailable_reason"])
+        self.assertNotIn("errors/", record["unavailable_reason"])
+
+    def test_minimal_bundle_is_not_applicable(self):
+        metadata = self._build(self._args(
+            status_json=write_json(
+                self.dir / "s.json", {"status": "fail"})))
+        self.assertEqual(metadata["bundle"], "minimal")
+        self.assertEqual(metadata["diagnostics"], {
+            "graph_svg": self.NOT_APPLICABLE,
+            "organelle_map_svg": self.NOT_APPLICABLE})
+
+    def test_minimal_bundle_with_a_graph_says_present(self):
+        metadata = self._build(self._args(
+            bin_metadata_json=write_json(
+                self.dir / "b.json", {"contigs_selected": []}),
+            graph_svg=self._svg("g.svg")))
+        self.assertEqual(metadata["sample_status"], "no_assembly")
+        self.assertEqual(
+            metadata["diagnostics"]["graph_svg"], self.PRESENT)
+
+    def test_join_or(self):
+        self.assertEqual(collate.join_or(["a"]), "a")
+        self.assertEqual(collate.join_or(["a", "b", "c"]), "a, b or c")
+
+
 class TestIntakeAndQcUnavailable(TestBuildMetadataAndBundle):
     """Task 61 §2.2/§2.3(a) through build_metadata."""
 

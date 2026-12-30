@@ -219,6 +219,8 @@
         Info: reading a chloroplast graph
       </button>
       {% endif %}
+      {% elif diagnostic_notices.graph_svg %}
+      <p class="alert alert-info small text-break" id="graph-unavailable">{{ diagnostic_notices.graph_svg }}</p>
       {% else %}
       <p class="text-muted">Assembly graph not available for this sample.</p>
       {% endif %}
@@ -421,6 +423,8 @@
       {% if organelle_map_svg %}
       <div id="organelle-map" class="my-3 mx-auto" role="button" tabindex="0" style="cursor: zoom-in; max-width: 100%;"
         data-bs-toggle="modal" data-bs-target="#mapModal">{{ organelle_map_svg | safe }}</div>
+      {% elif diagnostic_notices.organelle_map_svg %}
+      <p class="alert alert-info small" id="map-unavailable">{{ diagnostic_notices.organelle_map_svg }}</p>
       {% else %}
       <p class="text-muted">Organelle map not available for this sample.</p>
       {% endif %}

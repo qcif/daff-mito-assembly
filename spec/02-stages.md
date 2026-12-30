@@ -149,9 +149,18 @@ Implementation:
   if any sample is `error` or `invalid_input`.
 - An ignored task's outputs are absent, so every join into `COLLATE` is
   either *essential* (the sample drops out and becomes `error` through C7)
-  or *remainder* (the sample proceeds without it). Only the NanoPlot
-  reports and the plant_pt isoforms are remainder joins; the rest are
-  essential.
+  or *remainder* (the sample proceeds without it). A stage that may fail
+  is a remainder join only if nothing but `COLLATE` consumes its output:
+  the NanoPlot reports, the assembly graph and the organelle map. The
+  plant_pt isoforms and the `DEDUPLICATE` stats are remainder joins too,
+  because most samples have none. The rest are essential.
+- A missing or empty graph or map leaves `sample_status` and the
+  deliverables unchanged. `metadata.json` records it under `diagnostics`
+  (`graph_svg`, `organelle_map_svg`), each with `present` and
+  `unavailable_reason`: null when present, `not_applicable` on a minimal
+  bundle, otherwise a sentence naming the stage. A stage that failed
+  points to `errors/<PROCESS>/<sample_id>.err`; one that ran but wrote an
+  empty file (`organelle_map.py` catches its own errors) has no such log.
 - Downstream stages (METAFLYE onward) are conditionally executed on
   `sample_status.status == "ok"`. Nextflow filter on the channel:
   `gated_ch.branch { ok: it.status == "ok"; failed: true }` — the failed

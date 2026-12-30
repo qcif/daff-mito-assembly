@@ -33,6 +33,7 @@ from pathlib import Path
 # cleanly from a sibling script).
 from annotation_gff import build_alias_index, canonicalise
 from report.report import render as render_report
+from report.utils import DIAGNOSTIC_NOT_APPLICABLE
 
 # NanoStats.txt fields consumed for the read_qc block (task 43a §4.1).
 # An explicit allowlist rather than slugifying every line — NanoPlot's
@@ -100,6 +101,25 @@ INTAKE_CONFLICT_ADVICE = "Re-export the reads from the sequencing run."
 QC_UNAVAILABLE_REASON = (
     "NanoPlot read QC is unavailable for this sample ({missing}): the "
     "NanoPlot stage failed or produced no readable statistics."
+)
+
+# Report pictures that no other stage consumes: metadata key -> label and
+# the processes that produce it, in order.
+DIAGNOSTIC_STAGES = {
+    "graph_svg": (
+        "assembly graph",
+        ("ALLOCATE_GRAPH_SENTINELS", "BANDAGE_NG", "ANNOTATE_GRAPH_SVG")),
+    "organelle_map_svg": ("organelle map", ("ORGANELLE_MAP",)),
+}
+DIAGNOSTIC_FAILED_REASON = (
+    "The {label} is unavailable for this sample: the {stages} stage "
+    "failed. The assembly, annotation and barcodes are unaffected. "
+    "See {logs}."
+)
+DIAGNOSTIC_EMPTY_REASON = (
+    "The {label} is unavailable for this sample: the {stage} stage ran "
+    "but drew nothing. The assembly, annotation and barcodes are "
+    "unaffected."
 )
 
 FULL_BUNDLE_STATUSES = (STATUS_OK, STATUS_LOW_COVERAGE, STATUS_NO_BARCODE)
@@ -608,6 +628,44 @@ def read_qc_section(nanoplot_raw, nanoplot_clean) -> dict:
     }
 
 
+def join_or(items) -> str:
+    """'a', 'a or b', 'a, b or c'."""
+    *head, last = items
+    return f"{', '.join(head)} or {last}" if head else last
+
+
+def diagnostic_record(name, path, sample_id, bundle) -> dict:
+    """Whether one diagnostic picture exists and, if not, why. A
+    missing file means a stage failed; an empty one means the renderer
+    caught its own error or had nothing to draw."""
+    exists = bool(path) and Path(path).is_file()
+    present = exists and Path(path).stat().st_size > 0
+    label, stages = DIAGNOSTIC_STAGES[name]
+    if present:
+        reason = None
+    elif bundle != BUNDLE_FULL:
+        reason = DIAGNOSTIC_NOT_APPLICABLE
+    elif exists:
+        reason = DIAGNOSTIC_EMPTY_REASON.format(
+            label=label, stage=stages[-1])
+    else:
+        reason = DIAGNOSTIC_FAILED_REASON.format(
+            label=label, stages=join_or(stages),
+            logs=join_or([f"errors/{s}/{sample_id}.err" for s in stages]))
+    return {"present": present, "unavailable_reason": reason}
+
+
+def diagnostics_section(
+    graph_svg, organelle_map_svg, sample_id, bundle,
+) -> dict:
+    paths = {
+        "graph_svg": graph_svg, "organelle_map_svg": organelle_map_svg}
+    return {
+        name: diagnostic_record(name, path, sample_id, bundle)
+        for name, path in paths.items()
+    }
+
+
 def recruitment_section(recruit_stats_path) -> dict:
     """`recruit_stats.json` (RECRUIT/C-recruit), inlined verbatim
     alongside the coverage gate's own decision (task 43a §4.2)."""
@@ -718,6 +776,9 @@ def build_metadata(args) -> dict:
         "read_qc": (
             None if sample_status == STATUS_INVALID_INPUT
             else read_qc_section(args.nanoplot_raw, args.nanoplot_clean)),
+        "diagnostics": diagnostics_section(
+            args.graph_svg, args.organelle_map_svg, meta["sample_id"],
+            bundle_kind(sample_status)),
         "provenance": provenance_section(
             annotation_summary, genetic_code, refs_manifest,
             args.pipeline_commit, dedup_stats,

@@ -34,7 +34,8 @@ import contig_bucket
 from . import confidence
 from .config import REPORT_SUBTITLE_HTML
 from .filters.css_hash import css_hash
-from .utils import file_data_uri, format_bytes, get_img_src
+from .utils import (
+    file_data_uri, format_bytes, get_img_src, unavailable_diagnostics)
 
 # Coverage chart switches to a log axis below this min/max value ratio.
 LOG_SCALE_RATIO = 0.05
@@ -354,6 +355,7 @@ def build_context(
             'tool_versions', {}),
         'organelle_map_svg': _read_svg(organelle_map_svg),
         'graph_svg': _read_svg(graph_svg),
+        'diagnostic_notices': unavailable_diagnostics(metadata),
         'annotation_gff_src': _file_src(annotation_gff, 'text/plain'),
         'barcodes_fasta_src': _file_src(barcodes_fasta, 'text/plain'),
         'assembly_fasta_src': _file_src(assembly_fasta, 'text/plain'),
@@ -763,6 +765,13 @@ def build_warnings(metadata: dict) -> list:
             'severity': 'warning',
             'tab': 'Overview',
             'text': unavailable,
+        })
+
+    for text in unavailable_diagnostics(metadata).values():
+        warnings.append({
+            'severity': 'info',
+            'tab': 'Assembly',
+            'text': text,
         })
 
     annotation = metadata.get('annotation') or {}

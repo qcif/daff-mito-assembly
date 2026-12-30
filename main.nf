@@ -455,7 +455,9 @@ workflow {
     // remainder join also emits right-hand items with no left-hand
     // match (a null in position 1, the gate/intake slot); those belong
     // to samples on the other gate branch and are filtered out
-    // straight after each join.
+    // straight after each join. The assembly graph and organelle map
+    // are optional in the same way: nothing but COLLATE reads them.
+    // They join last, after every essential join.
     ch_ok_inputs = ch_gated.ok
         .map { meta, gated_fq, status_json, coverage_json ->
             [ meta, status_json, coverage_json ]
@@ -475,8 +477,6 @@ workflow {
         .join(BLAST_VALIDATE.out.validated,  by: 0)
         .join(EXTRACT_BARCODES.out.barcodes, by: 0)
         .join(ANNOTATION_SCORING.out.annotation, by: 0)
-        .join(ORGANELLE_MAP.out.map,         by: 0)
-        .join(ch_graph_svg,                  by: 0)
         .join(BIN_TARGET.out.metadata,       by: 0)
         .join(ch_assembly_info,              by: 0)
         .join(ch_genetic_code,               by: 0)
@@ -484,25 +484,31 @@ workflow {
         // BIN_TARGET.out.isoforms only emits on the plant_pt canonical
         // branch (task 24 §3.2) — `remainder: true` keeps every other
         // sample in the join instead of silently dropping it, with the
-        // missing isoforms field filled in as null below. Isoforms exist
-        // only for samples on this branch, so nothing leaks right-only.
+        // missing isoforms field filled in as null below. Isoforms of a
+        // sample dropped by an essential join are removed by the filters
+        // that follow.
         .join(BIN_TARGET.out.isoforms, by: 0, remainder: true)
+        .join(ORGANELLE_MAP.out.map,   by: 0, remainder: true)
+        .filter { it[1] != null }
+        .join(ch_graph_svg,            by: 0, remainder: true)
+        .filter { it[1] != null }
         .map { meta, intake_json, status_json, coverage_json,
                nanoplot_raw, nanoplot_clean, dedup_stats, recruit_stats,
                target_fasta, secondaries,
                target_fasta2, blast_tsv,
                barcodes_fasta, coords_gff, validation_tsv,
                annotation_gff, annotation_summary,
-               organelle_map_svg,
-               graph_svg, bin_metadata_json, assembly_info,
-               genetic_code_json, rotation_json, isoforms ->
+               bin_metadata_json, assembly_info,
+               genetic_code_json, rotation_json, isoforms,
+               organelle_map_svg, graph_svg ->
             [ meta, intake_json, status_json, coverage_json,
               nanoplot_raw ?: [], nanoplot_clean ?: [], dedup_stats ?: [],
               recruit_stats,
               target_fasta, secondaries, blast_tsv,
               barcodes_fasta, coords_gff, validation_tsv,
-              annotation_gff, annotation_summary, organelle_map_svg,
-              graph_svg, bin_metadata_json, assembly_info,
+              annotation_gff, annotation_summary,
+              organelle_map_svg ?: [], graph_svg ?: [],
+              bin_metadata_json, assembly_info,
               genetic_code_json, rotation_json, isoforms ?: [] ]
         }
 

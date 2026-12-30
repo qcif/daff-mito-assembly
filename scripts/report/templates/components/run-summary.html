@@ -37,6 +37,7 @@
       <td>{{ sample.gate_status or '-' }}</td>
       <td>{{ sample.status_label }}
         {% if sample.is_partial %}<span class="badge text-bg-info partial-recovery-pill" title="{{ sample.sample_status_reason }}">partial</span>{% endif %}
+        {% if sample.diagnostics_unavailable %}<span class="badge text-bg-info diagnostic-missing-pill" title="{{ sample.diagnostics_unavailable | join(' ') }}">diagnostic missing</span>{% endif %}
       </td>
       <td>{{ sample.coverage_text }}</td>
       <td>{{ sample.top_hit_text }}</td>

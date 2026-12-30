@@ -50,6 +50,12 @@ tabs.
   QC table (both reports missing), and mirrors it in Warnings (either
   missing). No empty table is rendered.
 
+- **Assembly graph or organelle map unavailable.** When `diagnostics`
+  records a reason (see [§2.1.4](02-stages.md#214-cross-sample-failure-isolation)),
+  the Assembly tab shows it as an `info` notice where the picture would
+  be, and the Overview mirrors it in Warnings as `info`. `sample_status`
+  is unaffected. `not_applicable` shows nothing.
+
 ### 6a.2b Deduplicated input (task 71)
 
 - **Per-sample notice.** When `metadata.json`'s `intake.deduplication.ran`
@@ -75,7 +81,7 @@ Uses the same visual language as the per-sample report but content is a
 cross-sample overview:
 
 - Sample count + status breakdown: `ok` / `low_coverage` (assembled below the warn floor — results are real but incomplete, [§2.1.3](02-stages.md#213-decision-matrix)) / `no_assembly` (recruited but nothing assembled) / `no_barcode` (assembled but no locus extractable) / `fail` (soft-failed at COVERAGE_GATE, no assembly attempted) / `invalid_input` (the uploaded reads failed the intake integrity check, task 61 — the operator action is to fix and re-upload the file) / `error` (unexpected tool crash). This is the vocabulary of [CONSTITUTION principle 7](../CONSTITUTION.md), read from each sample's `metadata.json` `sample_status` field; `error` is the one value C7 derives itself, since a sample that crashed never produced a `metadata.json`. **`no_assembly` and `no_barcode` are separate states** and must not be merged into a single "no recovery" bucket: the first means nothing was assembled, the second means an organelle *was* assembled and is shipped as a real standalone output — only the barcode claim is negative. **`invalid_input` is neither `fail` nor `error`**: it names a bad upload, not a coverage decision and not a pipeline bug, and its reason names the file, the error kind and the read number. **`fail` and `error` are likewise not the same event**: `fail` is a coverage decision the pipeline made deliberately about the sample, `error` is the pipeline breaking. Label them so an operator can tell "this sample was too shallow" from "this run has a bug".
-- Per-sample summary table — one row per sample_id, columns: kingdom, gate status, assembly outcome, coverage, top BLAST hit, panel recovery count. Each row links into `<sample_id>/report.html`. `low_coverage` rows are visually distinct from `ok` rows — a batch skim must not let a warned partial recovery read as a clean one. The panel recovery column shows a `partial` barcode (task 51) distinctly from a full pass — e.g. `5/6 (+1 partial)` — rather than folding it into the passed count. An `ok` / `low_coverage` row whose `recovery.completeness` is `partial` (task 69_partial_recovery_flag.md) carries an extra `partial` pill beside its status, and the status breakdown shows a sub-count such as `ok: 3 (1 partial)`; the status counts themselves are unchanged.
+- Per-sample summary table — one row per sample_id, columns: kingdom, gate status, assembly outcome, coverage, top BLAST hit, panel recovery count. Each row links into `<sample_id>/report.html`. `low_coverage` rows are visually distinct from `ok` rows — a batch skim must not let a warned partial recovery read as a clean one. The panel recovery column shows a `partial` barcode (task 51) distinctly from a full pass — e.g. `5/6 (+1 partial)` — rather than folding it into the passed count. An `ok` / `low_coverage` row whose `recovery.completeness` is `partial` (task 69_partial_recovery_flag.md) carries an extra `partial` pill beside its status, and the status breakdown shows a sub-count such as `ok: 3 (1 partial)`; the status counts themselves are unchanged. A row with a missing assembly graph or organelle map carries a `diagnostic missing` pill in the same place, with the reason as its tooltip (`diagnostics_unavailable` in `run_manifest.json`).
 - Run-level provenance panel: reference bundle version (§4.4 `manifest.json`), pipeline commit, samplesheet path + hash, invocation timestamp.
 
 ### 6a.5 Report implementation boilerplate
