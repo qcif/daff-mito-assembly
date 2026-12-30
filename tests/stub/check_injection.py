@@ -16,10 +16,13 @@ WARNING = 'WF5 WARNING:'
 QC_UNAVAILABLE = 'NanoPlot read QC is unavailable'
 DELIVERABLES = [
     'organelle_assembly.fasta', 'organelle_annotation.gff', 'barcodes.fasta']
-# The diagnostic case: sample -> (failed process, metadata.json key).
+# The diagnostic case: sample -> {failed process: metadata.json key}.
 DIAGNOSTIC_FAILURES = {
-    'STUB-01': ('BANDAGE_NG', 'graph_svg'),
-    'STUB-02': ('ORGANELLE_MAP', 'organelle_map_svg'),
+    'STUB-01': {'BANDAGE_NG': 'graph_svg'},
+    'STUB-02': {
+        'ORGANELLE_MAP': 'organelle_map_svg',
+        'TARGET_DEPTH': 'depth_track',
+    },
 }
 
 
@@ -33,9 +36,9 @@ def load_tasks(path):
 
 
 def check_diagnostics(out, by_id):
-    """Each sample lost exactly one picture and nothing else."""
+    """Each sample lost its failed diagnostics and nothing else."""
     errors = []
-    for sample_id, (process, lost) in DIAGNOSTIC_FAILURES.items():
+    for sample_id, failed in DIAGNOSTIC_FAILURES.items():
         sample_dir = out / sample_id
         meta = json.loads((sample_dir / 'metadata.json').read_text())
         for status in (
@@ -48,19 +51,21 @@ def check_diagnostics(out, by_id):
                 errors.append(f'Missing {sample_id}/{fname}')
         for name, record in meta['diagnostics'].items():
             reason = record['unavailable_reason']
-            if name == lost:
+            if name in failed.values():
                 if record['present'] or 'unavailable' not in (reason or ''):
                     errors.append(f'{sample_id} {name} not unavailable')
             elif not record['present'] or reason is not None:
                 errors.append(f'{sample_id} {name} unexpectedly missing')
-        if len(by_id[sample_id]['diagnostics_unavailable']) != 1:
-            errors.append(f'{sample_id} run manifest lacks the reason')
+        n_reasons = len(by_id[sample_id]['diagnostics_unavailable'])
+        if n_reasons != len(failed):
+            errors.append(f'{sample_id} run manifest lacks a reason')
     logs = sorted(
         str(p.relative_to(out / 'errors'))
         for p in (out / 'errors').rglob('*.err'))
     expected = sorted(
         f'{process}/{sample_id}.err'
-        for sample_id, (process, _) in DIAGNOSTIC_FAILURES.items())
+        for sample_id, failed in DIAGNOSTIC_FAILURES.items()
+        for process in failed)
     if logs != expected:
         errors.append(f'errors/ holds {logs}, expected {expected}')
     return errors

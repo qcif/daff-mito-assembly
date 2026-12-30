@@ -216,7 +216,7 @@
         <div class="col-md-6 text-center">
           <h5 class="text-center">
             Estimated {{ organelle_name | lower }} coverage
-            {{ info_badge("Recruited: coverage estimated from the recruited reads, counted as the 'Estimate basis' row states, divided by the nominal organelle size — the figure the coverage gate evaluates. Subsampled (shown only when subsampling ran): the same estimate after random subsampling down to the max ceiling. Assembled: the assembler's (Flye) own mean depth on each selected target contig. Dashed lines mark the fail/warn/max coverage floors.") }}
+            {{ info_badge("Recruited: coverage estimated from the recruited reads, counted as the 'Estimate basis' row states, divided by the nominal organelle size — the figure the coverage gate evaluates. Subsampled (shown only when subsampling ran): the same estimate after random subsampling down to the max ceiling. Assembled: the assembler's (Flye) own mean depth on each selected target contig. Mapped (median): the reads that were assembled, mapped back onto the final target sequence by this workflow, median over every position. Dashed lines mark the fail/warn/max coverage floors.") }}
           </h5>
           <div id="coverage-chart" style="height: 220px;"></div>
         </div>

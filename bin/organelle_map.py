@@ -657,7 +657,7 @@ def _segment_radii(secondaries: list) -> tuple:
     return r_outer - SEGMENT_RING_WIDTH, r_outer
 
 
-def _segment_colour(name: str) -> str:
+def segment_colour(name: str) -> str:
     return SEGMENT_COLOURS[name[:2] if name.startswith('IR') else name]
 
 
@@ -690,7 +690,7 @@ def _render_segments(
         tooltip = escape(_segment_tooltip_text(segment))
         parts.append(
             f'<g data-segment="{name}"><title>{tooltip}</title>'
-            f'<path d="{path_d}" fill="{_segment_colour(name)}" '
+            f'<path d="{path_d}" fill="{segment_colour(name)}" '
             f'stroke="#ffffff" stroke-width="0.5"/>'
             f'<text x="{text_x:.2f}" y="{text_y:.2f}" '
             f'text-anchor="middle" dominant-baseline="middle" '

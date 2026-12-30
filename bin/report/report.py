@@ -21,6 +21,7 @@ any other tab, via a `warnings` list in the render context, so a
 caveat is never visible only behind a tab a reader might not open.
 """
 
+import json
 import os
 import statistics
 from datetime import datetime, timedelta
@@ -31,6 +32,7 @@ from jinja2 import Environment, FileSystemLoader
 
 import annotate_graph_svg
 import contig_bucket
+import organelle_map
 from . import confidence
 from .config import REPORT_SUBTITLE_HTML
 from .filters.css_hash import css_hash
@@ -277,6 +279,7 @@ def render(
     nanoplot_clean_dir: Optional[Path] = None,
     organelle_map_svg: Optional[Path] = None,
     graph_svg: Optional[Path] = None,
+    depth_json: Optional[Path] = None,
     annotation_gff: Optional[Path] = None,
     barcodes_fasta: Optional[Path] = None,
     assembly_fasta: Optional[Path] = None,
@@ -296,6 +299,7 @@ def render(
         nanoplot_clean_dir=nanoplot_clean_dir,
         organelle_map_svg=organelle_map_svg,
         graph_svg=graph_svg,
+        depth_json=depth_json,
         annotation_gff=annotation_gff,
         barcodes_fasta=barcodes_fasta,
         assembly_fasta=assembly_fasta,
@@ -345,6 +349,7 @@ def build_context(
     barcodes_fasta: Optional[Path],
     workflow_start: Optional[str],
     assembly_fasta: Optional[Path] = None,
+    depth_json: Optional[Path] = None,
 ) -> dict:
     status = metadata.get('sample_status')
     title = ORGANELLE_TITLES.get(metadata.get('organelle'), DEFAULT_TITLE)
@@ -378,6 +383,7 @@ def build_context(
         'nanoplot_raw_src': _nanoplot_report_src(nanoplot_raw_dir),
         'nanoplot_clean_src': _nanoplot_report_src(nanoplot_clean_dir),
         'assembly_view': assembly_view(metadata),
+        'depth_view': depth_view(metadata, depth_json),
         'validation_view': validation_view(metadata),
         'barcodes_view': barcodes_view(metadata, barcodes_fasta),
     }
@@ -1055,7 +1061,8 @@ def assembly_view(metadata: dict) -> dict:
     return {
         'contigs': contigs,
         'target_bp': target_bp or None,
-        'coverage_chart': _coverage_chart_data(contigs),
+        'coverage_chart': _coverage_chart_data(
+            contigs, assembly.get('depth')),
         'bucket_legend': contig_bucket.bucket_legend(),
         # Assembly graph colour key (task 52 §3.7) — the three binning
         # buckets plus the graph-only 'mixed' and 'unknown' states, so
@@ -1101,9 +1108,72 @@ def secondary_rows(annotation: dict) -> list:
     return rows
 
 
-def _coverage_chart_data(contigs: list) -> dict:
+def _read_depth_json(path: Optional[Path]) -> dict:
+    """TARGET_DEPTH's depth.json, or {} when absent or unreadable."""
+    if not path or not Path(path).is_file():
+        return {}
+    try:
+        return json.loads(Path(path).read_text())
+    except json.JSONDecodeError:
+        return {}
+
+
+def depth_view(
+    metadata: dict, depth_json: Optional[Path],
+) -> Optional[dict]:
+    """The read-depth charts, one track per target contig, or None when
+    there is no track to draw."""
+    depth = _read_depth_json(depth_json)
+    if not depth.get('contigs'):
+        return None
+    bin_metadata = (
+        metadata.get('assembly') or {}).get('bin_metadata') or {}
+    fraction = depth.get('subsample_fraction')
+    return {
+        'tracks': [
+            {
+                **contig,
+                'low_depth': depth.get('low_depth_threshold'),
+                'uncovered_bp': sum(
+                    end - start + 1
+                    for start, end in contig['zero_depth_runs']),
+                'bands': _plastome_bands(bin_metadata, contig['length']),
+            }
+            for contig in depth['contigs']
+        ],
+        'subsampled_pct': (
+            round(100 * fraction, 1)
+            if fraction is not None and fraction < 1 else None),
+        'filters': depth.get('filters') or {},
+    }
+
+
+def _plastome_bands(bin_metadata: dict, length: int) -> list:
+    """LSC / IRb / SSC / IRa spans in the organelle map's colours, or []
+    unless this is a plastome with recorded region lengths."""
+    segments = organelle_map.plastid_segments(bin_metadata, length)
+    if segments is None:
+        return []
+    return [
+        {
+            'name': s['name'], 'start': s['start'], 'end': s['end'],
+            'color': organelle_map.segment_colour(s['name']),
+        }
+        for s in organelle_map.segment_ring(segments, 'path1')
+    ]
+
+
+def _coverage_chart_data(contigs: list, depth: Optional[dict] = None) -> dict:
     """Bars for the per-contig coverage chart: one per target/secondary
-    contig, then a single summary bar for all off-target contigs."""
+    contig, then a single summary bar for all off-target contigs.
+
+    `mapped` holds this workflow's own median depth per target contig. A
+    plastome rebuilt from the graph has a name Flye never reported, so it
+    gets a row with no Flye bar."""
+    mapped = [
+        {'label': c['contig'], 'median': c['median']}
+        for c in (depth or {}).get('per_contig') or []
+    ]
     contigs = [c for c in contigs if c.get('coverage') is not None]
     bars = []
     for bucket in contig_bucket.BUCKET_ORDER:
@@ -1120,7 +1190,12 @@ def _coverage_chart_data(contigs: list) -> dict:
             }
             for c in members
         )
-    return {'bars': bars, 'log_scale': _use_log_scale(bars)}
+    return {
+        'bars': bars,
+        'mapped': mapped,
+        'log_scale': _use_log_scale(
+            bars + [{'coverage': m['median']} for m in mapped]),
+    }
 
 
 def _use_log_scale(bars: list) -> bool:
@@ -1202,6 +1277,7 @@ def validation_view(metadata: dict) -> dict:
         for h in homology.get('top_hits') or []
     ]
     flye_depth = _flye_depth(metadata)
+    mapped_depth = (metadata.get('assembly') or {}).get('depth') or {}
     raw_crosscheck = annotation.get('cds_crosscheck')
     return {
         'gate': gate,
@@ -1214,7 +1290,8 @@ def validation_view(metadata: dict) -> dict:
         'genetic_code_agreement': annotation.get('genetic_code_agreement'),
         'flye_depth': flye_depth,
         'charts': _validation_charts(
-            gate, estimate, metadata.get('read_qc') or {}, flye_depth),
+            gate, estimate, metadata.get('read_qc') or {}, flye_depth,
+            mapped_depth.get('sample_median')),
     }
 
 
@@ -1301,7 +1378,7 @@ def _crosscheck_annotator_only(entries) -> list:
 
 def _validation_charts(
     gate: dict, estimate: dict, read_qc: dict,
-    flye_depth: Optional[dict],
+    flye_depth: Optional[dict], mapped_median: Optional[float],
 ) -> dict:
     """Labelled bars for the Validation tab's two charts. A figure the
     sample lacks stays `None`, never a fabricated zero, so the chart
@@ -1310,7 +1387,7 @@ def _validation_charts(
     return {
         'bases': _bases_bars(gate, read_qc),
         'coverage': {
-            **_coverage_bars(gate, estimate, flye_depth),
+            **_coverage_bars(gate, estimate, flye_depth, mapped_median),
             'floors': {
                 'hard_min': gate.get('hard_min_required'),
                 'warn': gate.get('warn_threshold'),
@@ -1339,12 +1416,14 @@ def _to_mb(n) -> Optional[float]:
 
 def _coverage_bars(
     gate: dict, estimate: dict, flye_depth: Optional[dict],
+    mapped_median: Optional[float] = None,
 ) -> dict:
     """Recruited estimate, then the post-subsample estimate when
     subsampling ran (same basis, scaled by the realised fraction), then
     Flye's depth per selected target contig. A single target contig is
     labelled plainly "Assembled"; several keep their contig IDs so each
-    contig's depth stays identifiable (task 54 §4.2)."""
+    contig's depth stays identifiable (task 54 §4.2). Last, the median
+    depth of the assembled reads mapped back onto the target."""
     labels = ['Recruited']
     values = [gate.get('estimated_cov')]
     if estimate.get('subsampled'):
@@ -1359,6 +1438,9 @@ def _coverage_bars(
         for contig, cov in zip(contigs, coverages):
             labels.append(f'Assembled ({contig})')
             values.append(cov)
+    if mapped_median is not None:
+        labels.append('Mapped (median)')
+        values.append(mapped_median)
     return {'labels': labels, 'values': values}
 
 

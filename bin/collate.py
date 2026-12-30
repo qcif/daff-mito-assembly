@@ -107,13 +107,14 @@ QC_UNAVAILABLE_REASON = (
     "NanoPlot stage failed or produced no readable statistics."
 )
 
-# Report pictures that no other stage consumes: metadata key -> label and
+# Diagnostics that no other stage consumes: metadata key -> label and
 # the processes that produce it, in order.
 DIAGNOSTIC_STAGES = {
     "graph_svg": (
         "assembly graph",
         ("ALLOCATE_GRAPH_SENTINELS", "BANDAGE_NG", "ANNOTATE_GRAPH_SVG")),
     "organelle_map_svg": ("organelle map", ("ORGANELLE_MAP",)),
+    "depth_track": ("read-depth track", ("TARGET_DEPTH",)),
 }
 DIAGNOSTIC_FAILED_REASON = (
     "The {label} is unavailable for this sample: the {stages} stage "
@@ -132,6 +133,9 @@ BUNDLE_FULL = "full"
 BUNDLE_MINIMAL = "minimal"
 
 DIAGNOSTICS_DIR = "diagnostics"
+
+# depth.json fields that hold the plotted track, not a summary.
+DEPTH_TRACK_FIELDS = ("window_size", "windows")
 
 # Reasonable defaults for tools that carry no self-reported version
 # (blastn, Flye, BandageNG) — pinned per conf/containers.config, the
@@ -474,7 +478,32 @@ def n50(lengths) -> int:
     return ordered[-1]  # pragma: no cover — unreachable, guards division
 
 
-def assembly_section(assembly_info_rows, bin_metadata):
+def has_depth(depth) -> bool:
+    """TARGET_DEPTH writes a valid file with no contigs when there was no
+    target to map to."""
+    return bool(depth and depth.get("contigs"))
+
+
+def depth_section(depth):
+    """depth.json's summary figures without the per-window track, or None
+    when no depth was measured."""
+    if not has_depth(depth):
+        return None
+    return {
+        "per_contig": [
+            {k: v for k, v in contig.items()
+             if k not in DEPTH_TRACK_FIELDS}
+            for contig in depth["contigs"]
+        ],
+        "sample_median": depth.get("sample_median"),
+        "gate_estimate_ratio": depth.get("gate_estimate_ratio"),
+        "subsample_fraction": depth.get("subsample_fraction"),
+        "low_depth_threshold": depth.get("low_depth_threshold"),
+        "filters": depth.get("filters"),
+    }
+
+
+def assembly_section(assembly_info_rows, bin_metadata, depth=None):
     if not assembly_info_rows and bin_metadata is None:
         return None
     lengths = [r["length"] for r in assembly_info_rows]
@@ -484,6 +513,7 @@ def assembly_section(assembly_info_rows, bin_metadata):
         "total_bp": sum(lengths) if lengths else None,
         "contigs": assembly_info_rows,
         "bin_metadata": bin_metadata,
+        "depth": depth_section(depth),
     }
 
 
@@ -650,12 +680,15 @@ def join_or(items) -> str:
     return f"{', '.join(head)} or {last}" if head else last
 
 
-def diagnostic_record(name, path, sample_id, bundle) -> dict:
-    """Whether one diagnostic picture exists and, if not, why. A
-    missing file means a stage failed; an empty one means the renderer
-    had nothing to draw."""
+def diagnostic_record(
+    name, path, sample_id, bundle, has_content=True,
+) -> dict:
+    """Whether one diagnostic exists and, if not, why. A missing file
+    means a stage failed; one that is empty or has no content means the
+    stage had nothing to draw."""
     exists = bool(path) and Path(path).is_file()
-    present = exists and Path(path).stat().st_size > 0
+    present = (
+        exists and Path(path).stat().st_size > 0 and has_content)
     label, stages = DIAGNOSTIC_STAGES[name]
     if present:
         reason = None
@@ -672,13 +705,16 @@ def diagnostic_record(name, path, sample_id, bundle) -> dict:
 
 
 def diagnostics_section(
-    graph_svg, organelle_map_svg, sample_id, bundle,
+    graph_svg, organelle_map_svg, depth_json, depth, sample_id, bundle,
 ) -> dict:
-    paths = {
-        "graph_svg": graph_svg, "organelle_map_svg": organelle_map_svg}
     return {
-        name: diagnostic_record(name, path, sample_id, bundle)
-        for name, path in paths.items()
+        "graph_svg": diagnostic_record(
+            "graph_svg", graph_svg, sample_id, bundle),
+        "organelle_map_svg": diagnostic_record(
+            "organelle_map_svg", organelle_map_svg, sample_id, bundle),
+        "depth_track": diagnostic_record(
+            "depth_track", depth_json, sample_id, bundle,
+            has_content=has_depth(depth)),
     }
 
 
@@ -746,6 +782,7 @@ def build_metadata(args) -> dict:
             annotation_summary, args.gene_sets)
     genetic_code = read_json(args.genetic_code_json)
     rotation = read_json(args.rotation_json)
+    depth = read_json(args.depth_json)
     refs_manifest = read_json(args.refs_manifest)
 
     gate_status = status_json.get("status")
@@ -792,7 +829,8 @@ def build_metadata(args) -> dict:
             "estimate": coverage_json or None,
             "recruitment": recruitment_section(args.recruit_stats),
         },
-        "assembly": assembly_section(assembly_info_rows, bin_metadata),
+        "assembly": assembly_section(
+            assembly_info_rows, bin_metadata, depth),
         "homology": homology_section(args.blast_tsv),
         "barcodes": barcodes_section(args.validation_tsv),
         "rotation": rotation_section(rotation),
@@ -802,8 +840,8 @@ def build_metadata(args) -> dict:
             None if sample_status == STATUS_INVALID_INPUT
             else read_qc_section(args.nanoplot_raw, args.nanoplot_clean)),
         "diagnostics": diagnostics_section(
-            args.graph_svg, args.organelle_map_svg, meta["sample_id"],
-            bundle_kind(sample_status)),
+            args.graph_svg, args.organelle_map_svg, args.depth_json, depth,
+            meta["sample_id"], bundle_kind(sample_status)),
         "provenance": provenance_section(
             annotation_summary, genetic_code, refs_manifest,
             args.pipeline_commit, dedup_stats,
@@ -840,6 +878,7 @@ def assemble_bundle(args, metadata: dict) -> None:
         "annotation_summary.json": args.annotation_summary,
         "organelle_map.svg": args.organelle_map_svg,
         "graph.svg": args.graph_svg,
+        "depth.json": args.depth_json,
     }
     isoforms = isoform_files(args.plastid_isoforms)
     has_diagnostics = isoforms or any(
@@ -897,6 +936,8 @@ def main() -> int:
     p.add_argument("--organelle-map-svg", type=Path, default=None)
     p.add_argument("--graph-svg", type=Path, default=None)
     p.add_argument("--plastid-isoforms", type=Path, default=None)
+    p.add_argument("--depth-json", type=Path, default=None,
+                   help="TARGET_DEPTH's depth.json")
 
     p.add_argument("--locus-panel", type=Path, default=None,
                    help="assets/loci.json — the barcode panel per target")
@@ -963,6 +1004,7 @@ def render_bundle_report(args, metadata: dict) -> None:
             nanoplot_clean_dir=args.nanoplot_clean,
             organelle_map_svg=args.organelle_map_svg,
             graph_svg=args.graph_svg,
+            depth_json=args.depth_json,
             annotation_gff=args.annotation_gff,
             barcodes_fasta=args.barcodes_fasta,
             assembly_fasta=args.target_fasta,

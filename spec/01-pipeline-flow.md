@@ -58,6 +58,10 @@ samples.csv
    │   a circle that holds the genome twice is collapsed to one copy
    │   (§3.8). Canonical `plant_pt` plastomes are turned to the
    │   conventional LSC/SSC orientations (§3.6); others pass through
+   │
+   ├──► [9b] TARGET_DEPTH (C14) ► read depth at every target position:
+   │         the reads [7] assembled, mapped back onto the final
+   │         target (diagnostic; goes straight to [15])
    ▼
 [11] BLAST_VALIDATE ──────────► per-contig identity to kingdom organelle refs
    │

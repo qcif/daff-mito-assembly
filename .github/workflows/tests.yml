@@ -301,8 +301,9 @@ jobs:
         # the same with the two samples on different gate branches (no
         # right-only join leak); and every sample failing at NANOPLOT_RAW
         # and CHOPPER (run report still produced, all samples `error`);
-        # and BANDAGE_NG / ORGANELLE_MAP failing for one sample each
-        # (picture missing, status and deliverables unchanged).
+        # and BANDAGE_NG failing for one sample, ORGANELLE_MAP and
+        # TARGET_DEPTH for the other (diagnostic missing, status and
+        # deliverables unchanged).
         run: |
           for pair in \
               nanoplot:inject_nanoplot_failure \

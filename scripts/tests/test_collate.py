@@ -667,7 +667,7 @@ class Args:
             annotation_gff=None, annotation_summary=None,
             genetic_code_json=None, rotation_json=None,
             organelle_map_svg=None,
-            graph_svg=None, plastid_isoforms=None,
+            graph_svg=None, plastid_isoforms=None, depth_json=None,
             gene_sets=None, refs_manifest=None, schema=None,
             params_json=None, report_templates=None, report_static=None,
             out_metadata=None, out_report=None,
@@ -1030,6 +1030,13 @@ class TestBuildMetadataAndBundle(unittest.TestCase):
                 jsonschema.validate(metadata, SCHEMA)
 
 
+DEPTH_CONTIGS = [{
+    "contig": "c1", "length": 4, "circular": True, "median": 40,
+    "mean": 39.5, "p5": 30, "p95": 50, "low_depth_fraction": 0.0,
+    "zero_depth_runs": [], "window_size": 2, "windows": [38.0, 41.0],
+}]
+
+
 class TestDiagnostics(TestBuildMetadataAndBundle):
     """A missing report picture is recorded and changes nothing else."""
 
@@ -1051,6 +1058,15 @@ class TestDiagnostics(TestBuildMetadataAndBundle):
     def _svg(self, name, text="<svg/>"):
         return write(self.dir / name, text)
 
+    def _depth(self, contigs=None):
+        return write_json(self.dir / "depth.json", {
+            "status": "ok",
+            "contigs": DEPTH_CONTIGS if contigs is None else contigs,
+            "sample_median": 40, "gate_estimate": 60.0,
+            "gate_estimate_ratio": 1.5, "subsample_fraction": 0.5,
+            "low_depth_threshold": 10, "filters": {"min_aligned_bp": 1000},
+        })
+
     def _build(self, args):
         import jsonschema
         metadata = collate.build_metadata(args)
@@ -1060,16 +1076,58 @@ class TestDiagnostics(TestBuildMetadataAndBundle):
     def test_both_present(self):
         metadata = self._build(self._full_args(
             graph_svg=self._svg("g.svg"),
-            organelle_map_svg=self._svg("m.svg")))
+            organelle_map_svg=self._svg("m.svg"),
+            depth_json=self._depth()))
         self.assertEqual(metadata["diagnostics"], {
-            "graph_svg": self.PRESENT, "organelle_map_svg": self.PRESENT})
+            "graph_svg": self.PRESENT, "organelle_map_svg": self.PRESENT,
+            "depth_track": self.PRESENT})
+
+    def test_depth_summary_leaves_out_the_track(self):
+        import os
+        args = self._full_args(depth_json=self._depth())
+        metadata = self._build(args)
+        depth = metadata["assembly"]["depth"]
+        self.assertEqual(depth["per_contig"], [{
+            "contig": "c1", "length": 4, "circular": True, "median": 40,
+            "mean": 39.5, "p5": 30, "p95": 50, "low_depth_fraction": 0.0,
+            "zero_depth_runs": []}])
+        self.assertEqual(depth["sample_median"], 40)
+        self.assertEqual(depth["gate_estimate_ratio"], 1.5)
+        self.assertEqual(depth["subsample_fraction"], 0.5)
+        os.chdir(self.dir)
+        try:
+            collate.assemble_bundle(args, metadata)
+        finally:
+            os.chdir(self.cwd)
+        copied = json.loads(
+            (self.dir / "diagnostics" / "depth.json").read_text())
+        self.assertEqual(copied["contigs"], DEPTH_CONTIGS)
+
+    def test_missing_depth_keeps_the_result(self):
+        metadata = self._build(self._full_args())
+        self.assertEqual(metadata["sample_status"], "ok")
+        self.assertIsNone(metadata["assembly"]["depth"])
+        self.assertIn(
+            "errors/TARGET_DEPTH/S1.err",
+            metadata["diagnostics"]["depth_track"]["unavailable_reason"])
+
+    def test_depth_without_a_target_is_not_present(self):
+        args = self._args(
+            bin_metadata_json=write_json(
+                self.dir / "b.json", {"contigs_selected": []}),
+            depth_json=self._depth(contigs=[]))
+        metadata = self._build(args)
+        self.assertEqual(metadata["sample_status"], "no_assembly")
+        self.assertIsNone(metadata["assembly"]["depth"])
+        self.assertEqual(
+            metadata["diagnostics"]["depth_track"], self.NOT_APPLICABLE)
 
     def test_missing_pictures_keep_status_and_deliverables(self):
         import os
         cases = {
             "graph": ({"organelle_map_svg": "m.svg"}, ["graph_svg"]),
             "map": ({"graph_svg": "g.svg"}, ["organelle_map_svg"]),
-            "both": ({}, ["graph_svg", "organelle_map_svg"]),
+            "all": ({}, ["graph_svg", "organelle_map_svg"]),
         }
         for label, (given, lost) in cases.items():
             with self.subTest(missing=label):
@@ -1079,7 +1137,7 @@ class TestDiagnostics(TestBuildMetadataAndBundle):
                 self.assertEqual(metadata["sample_status"], "ok")
                 self.assertEqual(metadata["bundle"], "full")
                 for name, record in metadata["diagnostics"].items():
-                    if name not in lost:
+                    if name not in lost + ["depth_track"]:
                         self.assertEqual(record, self.PRESENT)
                         continue
                     self.assertFalse(record["present"])
@@ -1118,7 +1176,8 @@ class TestDiagnostics(TestBuildMetadataAndBundle):
         self.assertEqual(metadata["bundle"], "minimal")
         self.assertEqual(metadata["diagnostics"], {
             "graph_svg": self.NOT_APPLICABLE,
-            "organelle_map_svg": self.NOT_APPLICABLE})
+            "organelle_map_svg": self.NOT_APPLICABLE,
+            "depth_track": self.NOT_APPLICABLE})
 
     def test_minimal_bundle_with_a_graph_says_present(self):
         metadata = self._build(self._args(

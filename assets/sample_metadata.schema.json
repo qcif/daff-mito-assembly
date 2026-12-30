@@ -139,12 +139,13 @@
 
         "diagnostics": {
             "type": "object",
-            "description": "Whether each report picture exists. `unavailable_reason` is null when it does, `not_applicable` on a minimal bundle, and otherwise a sentence saying which stage failed or drew nothing. Never affects `sample_status`.",
+            "description": "Whether each report diagnostic (assembly graph, organelle map, read-depth track) exists. `unavailable_reason` is null when it does, `not_applicable` on a minimal bundle, and otherwise a sentence saying which stage failed or drew nothing. Never affects `sample_status`.",
             "properties": {
                 "graph_svg": { "$ref": "#/$defs/diagnostic" },
-                "organelle_map_svg": { "$ref": "#/$defs/diagnostic" }
+                "organelle_map_svg": { "$ref": "#/$defs/diagnostic" },
+                "depth_track": { "$ref": "#/$defs/diagnostic" }
             },
-            "required": ["graph_svg", "organelle_map_svg"],
+            "required": ["graph_svg", "organelle_map_svg", "depth_track"],
             "additionalProperties": false
         },
 
@@ -156,7 +157,47 @@
                 "n50": { "type": ["integer", "null"] },
                 "total_bp": { "type": ["integer", "null"] },
                 "contigs": { "type": "array" },
-                "bin_metadata": { "type": ["object", "null"] }
+                "bin_metadata": { "type": ["object", "null"] },
+                "depth": {
+                    "type": ["object", "null"],
+                    "description": "Read depth along the final target contigs: the reads that were assembled, mapped back (TARGET_DEPTH). Summary figures only; the track is in diagnostics/depth.json. Null when the stage failed or there was no target. Never affects `sample_status`.",
+                    "properties": {
+                        "per_contig": {
+                            "type": "array",
+                            "description": "One entry per target contig. `low_depth_fraction` is the share of positions below `low_depth_threshold`; `zero_depth_runs` lists uncovered stretches as 1-based inclusive [start, end].",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "contig": { "type": "string" },
+                                    "length": { "type": "integer" },
+                                    "circular": { "type": "boolean" },
+                                    "median": { "type": "number" },
+                                    "mean": { "type": "number" },
+                                    "p5": { "type": "number" },
+                                    "p95": { "type": "number" },
+                                    "low_depth_fraction": { "type": "number" },
+                                    "zero_depth_runs": { "type": "array" }
+                                },
+                                "required": ["contig", "length", "median"]
+                            }
+                        },
+                        "sample_median": {
+                            "type": ["number", "null"],
+                            "description": "Median over every position of every target contig."
+                        },
+                        "gate_estimate_ratio": {
+                            "type": ["number", "null"],
+                            "description": "Coverage gate estimate (after any subsampling) divided by `sample_median`. Recorded for calibration only. Null when nothing mapped or no estimate exists."
+                        },
+                        "subsample_fraction": {
+                            "type": ["number", "null"],
+                            "description": "Share of the recruited reads the gate kept; divide depth by it to scale back to the whole recruited pool."
+                        },
+                        "low_depth_threshold": { "type": ["number", "null"] },
+                        "filters": { "type": ["object", "null"] }
+                    },
+                    "required": ["per_contig", "sample_median", "gate_estimate_ratio"]
+                }
             }
         },
 
