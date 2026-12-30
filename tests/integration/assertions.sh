@@ -480,9 +480,9 @@ for sample in "${SAMPLES[@]}"; do
         echo "OK:   $sample coverage gate status=$status"
     fi
 
-    # The estimate must rest on target-assigned bases wherever the
-    # target has a sibling organelle panel (spec §2.1.5). A silent
-    # fallback to the whole recruited pool is the defect task 25 fixed.
+    # The estimate must rest on the target's configured basis (spec
+    # §2.1.2). A silent fallback to the whole recruited pool would
+    # over-state depth.
     basis=$(jq -r '.coverage_basis // "missing"' "$status_file")
     want_basis=$(jq -r .coverage_basis "$bounds")
     if [[ "$basis" != "$want_basis" ]]; then
@@ -500,6 +500,31 @@ for sample in "${SAMPLES[@]}"; do
     else
         echo "FAIL: $sample estimated_cov=${est}x outside [${min_cov}, ${max_cov}]"
         FAILED=1
+    fi
+
+    # Pin which branch of the gate ran, so the real `seqtk sample | gzip`
+    # path stays exercised by the fixture that expects it.
+    cov_file="$OUTDIR/$sample/coverage_gate/coverage.json"
+    subsampled=$(jq -r .subsampled "$cov_file" 2>/dev/null || echo missing)
+    want_subsampled=$(jq -r .expected_subsampled "$bounds")
+    if [[ "$subsampled" != "$want_subsampled" ]]; then
+        echo "FAIL: $sample subsampled=$subsampled (expected $want_subsampled)"
+        FAILED=1
+    else
+        echo "OK:   $sample subsampled=$subsampled"
+    fi
+    if [[ "$subsampled" == "true" ]]; then
+        pre=$(jq -r .pre_subsample_cov "$cov_file")
+        post=$(jq -r .post_subsample_cov "$cov_file")
+        ceiling=$(jq -r .max_allowed "$status_file")
+        # Sampling is random per read, so allow 20 % around the ceiling.
+        if awk "BEGIN{exit !($pre == $est && $pre > $ceiling \
+                && $post >= 0.8 * $ceiling && $post <= 1.2 * $ceiling)}"; then
+            echo "OK:   $sample subsampled ${pre}x to ${post}x (ceiling ${ceiling}x)"
+        else
+            echo "FAIL: $sample subsampled ${pre}x to ${post}x (ceiling ${ceiling}x, estimate ${est}x)"
+            FAILED=1
+        fi
     fi
 
     # Sibling-organelle carry-over in the recruited pool. plant_mt is

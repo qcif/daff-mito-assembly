@@ -1676,6 +1676,51 @@ class TestValidationView(unittest.TestCase):
         html = _render(metadata)
         self.assertIn("may over-state", html)
 
+    def test_total_recruited_after_failed_mapping_says_so(self):
+        metadata = base_metadata("ok")
+        metadata["coverage"]["gate"].update({
+            "coverage_basis": "total_recruited",
+            "configured_basis": "aligned",
+            "target_merged_aligned_bases": None,
+        })
+        self.assertIn(
+            "Mapping to the reference panel was unavailable",
+            _render(metadata))
+
+    def _basis_text(self, **gate):
+        return report_mod.validation_view(
+            {"coverage": {"gate": gate}})["coverage_basis_text"]
+
+    def test_basis_text_shows_both_figures_when_they_differ(self):
+        gate = {
+            "coverage_basis": "target_aligned", "estimated_cov": 23.0,
+            "estimated_cov_by_basis": {"target_assigned": 76.4},
+        }
+        text = self._basis_text(**gate)
+        self.assertEqual(
+            text,
+            "Estimated 23.0× from bases aligned to the target reference "
+            "panel; 76.4× counting whole reads.")
+        metadata = base_metadata("ok")
+        metadata["coverage"]["gate"].update(gate)
+        self.assertIn(text, _render(metadata))
+
+    def test_basis_text_shows_one_figure_when_close(self):
+        text = self._basis_text(
+            coverage_basis="target_aligned", estimated_cov=100.0,
+            estimated_cov_by_basis={"target_assigned": 110.0})
+        self.assertNotIn("whole reads", text)
+
+    def test_basis_text_for_whole_read_bases(self):
+        self.assertIn("whole reads assigned", self._basis_text(
+            coverage_basis="target_assigned", estimated_cov=40.0))
+
+    def test_basis_text_absent_when_basis_not_recorded(self):
+        self.assertIsNone(self._basis_text(estimated_cov=40.0))
+        metadata = base_metadata("ok")
+        del metadata["coverage"]["gate"]["coverage_basis"]
+        self.assertNotIn('id="coverage-basis"', _render(metadata))
+
     def test_subsampled_renders_fraction_seed_and_pre_post(self):
         metadata = base_metadata("ok")
         metadata["coverage"]["estimate"] = {
@@ -2155,10 +2200,10 @@ class TestSiblingCaveatSeverity(unittest.TestCase):
         metadata = base_metadata("ok")
         metadata["coverage"]["gate"]["coverage_basis"] = "total_recruited"
         warnings = report_mod.build_warnings(metadata)
-        sibling_warnings = [
-            w for w in warnings if "sibling-organelle split" in w["text"]]
-        self.assertTrue(sibling_warnings)
-        self.assertEqual(sibling_warnings[0]["severity"], "warning")
+        basis_warnings = [
+            w for w in warnings if "counts every recruited read" in w["text"]]
+        self.assertTrue(basis_warnings)
+        self.assertEqual(basis_warnings[0]["severity"], "warning")
 
         html = _render(metadata)
         overview_start = html.index('id="tab-0"')

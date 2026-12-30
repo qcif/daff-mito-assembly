@@ -22,7 +22,11 @@ routinely dominated by plastid carry-over. Estimating from every
 recruited base then over-states mitochondrial depth and passes samples
 that should soft-fail (spec §2.1.5, task 25). Where the declared target
 has a sibling organelle panel, reads are therefore split by panel first
-and only target-assigned bases feed the estimate.
+and only target-assigned reads feed the estimate.
+
+`--basis` selects what is counted for those reads (spec §2.1.2):
+`aligned` counts the bases that align to the declared panel, `read`
+counts whole reads. The figures for both are always recorded.
 
 Always exits 0 — coverage decisions are data, not errors (spec §2.1.4).
 Non-zero exits are reserved for unexpected tool failures (seqkit/seqtk
@@ -50,8 +54,13 @@ SIBLING_PANELS = {
 }
 
 # How estimated_cov was derived, recorded for the auditor (rule 18).
+BASIS_TARGET_ALIGNED = 'target_aligned'
 BASIS_TARGET_ASSIGNED = 'target_assigned'
 BASIS_TOTAL_RECRUITED = 'total_recruited'
+
+# Values of params.coverage_limits.<target>.basis.
+CONFIG_ALIGNED = 'aligned'
+CONFIG_READ = 'read'
 
 MINIMAP2_PRESET = 'map-ont'
 
@@ -114,7 +123,8 @@ def split_by_panel(panel_hits: dict, assembly_target: str) -> dict:
     A read is target-assigned where its merged aligned fraction against
     the declared panel strictly exceeds every sibling's. Ties fall to
     the sibling: a read equally explained by both organelles is not
-    evidence of target depth (rule 18).
+    evidence of target depth (rule 18). With no sibling panel, every
+    read that aligns to the declared panel is target-assigned.
 
     Returns {'target_assigned_bases', 'sibling_assigned_bases',
     'target_merged_aligned_bases', 'reads_target', 'reads_sibling'}.
@@ -169,37 +179,32 @@ def write_passthrough(out_fastq: Path, reads: Path) -> None:
     out_fastq.write_bytes(reads.read_bytes())
 
 
-def estimate_target_bases(
+def score_panels(
     reads: Path,
     ref_dir: Path,
     assembly_target: str,
     threads: int,
-) -> tuple[int, list, dict]:
+) -> tuple[list, dict]:
     """
-    Total the recruited bases attributable to the declared organelle.
+    Map the recruited reads to the declared panel and any siblings.
 
-    Returns (target_bases, sibling_panels_scored, diagnostics).
-    `target_bases` is None where the split could not be made — no
-    sibling panel is defined for the target, an index is missing from
-    the bundle, or minimap2 failed. The caller then falls back to the
+    Returns (sibling_panels_scored, split), where `split` is the dict
+    from split_by_panel. `split` is empty where an index is missing from
+    the bundle or minimap2 failed; the caller then falls back to the
     whole recruited pool rather than failing the sample
     (CONSTITUTION principle 8).
     """
     siblings = SIBLING_PANELS.get(assembly_target, [])
-    if not siblings:
-        return None, [], {}
-
     required = [assembly_target] + siblings
     missing = [p for p in required if not (ref_dir / f'{p}.mmi').exists()]
     if missing:
         print(
             f'WARNING: reference panels {missing} missing from {ref_dir}'
-            ' — sibling-organelle discrimination is disabled; coverage'
-            ' is estimated from all recruited bases and may over-state'
-            f' {assembly_target} depth',
+            ' — coverage is estimated from all recruited bases and may'
+            f' over-state {assembly_target} depth',
             file=sys.stderr,
         )
-        return None, [], {}
+        return [], {}
 
     with tempfile.TemporaryDirectory() as tmp:
         try:
@@ -212,15 +217,23 @@ def estimate_target_bases(
             }
         except subprocess.CalledProcessError as exc:
             print(
-                f'WARNING: minimap2 failed ({exc}) — sibling-organelle'
-                ' discrimination is disabled; coverage is estimated'
-                ' from all recruited bases',
+                f'WARNING: minimap2 failed ({exc}) — coverage is'
+                ' estimated from all recruited bases and may over-state'
+                f' {assembly_target} depth',
                 file=sys.stderr,
             )
-            return None, [], {}
+            return [], {}
 
-    diagnostics = split_by_panel(panel_hits, assembly_target)
-    return diagnostics['target_assigned_bases'], siblings, diagnostics
+    return siblings, split_by_panel(panel_hits, assembly_target)
+
+
+def choose_basis(config_basis: str, siblings: list, split: dict) -> str:
+    """Resolve the configured basis to the figure that decides."""
+    if not split:
+        return BASIS_TOTAL_RECRUITED
+    if config_basis == CONFIG_ALIGNED:
+        return BASIS_TARGET_ALIGNED
+    return BASIS_TARGET_ASSIGNED if siblings else BASIS_TOTAL_RECRUITED
 
 
 def main() -> int:
@@ -230,6 +243,9 @@ def main() -> int:
     p.add_argument("--assembly-target", required=True)
     p.add_argument("--ref-dir", type=Path, required=True,
                    help="Reference bundle directory holding ${panel}.mmi")
+    p.add_argument("--basis", choices=[CONFIG_ALIGNED, CONFIG_READ],
+                   required=True,
+                   help="Count aligned bases or whole reads (spec §2.1.2)")
     p.add_argument("--nominal-size", type=int, required=True)
     p.add_argument("--hard-min-cov", type=int, required=True)
     p.add_argument("--warn-cov", type=int, required=True)
@@ -240,17 +256,22 @@ def main() -> int:
     args = p.parse_args()
 
     bases = total_bases(args.reads)
-    target_bases, siblings_scored, split = estimate_target_bases(
+    siblings_scored, split = score_panels(
         args.reads, args.ref_dir, args.assembly_target, args.threads)
+    basis = choose_basis(args.basis, siblings_scored, split)
 
-    if target_bases is None:
-        basis = BASIS_TOTAL_RECRUITED
-        gated_bases = bases
-    else:
-        basis = BASIS_TARGET_ASSIGNED
-        gated_bases = target_bases
-
-    est = gated_bases / args.nominal_size if args.nominal_size else 0.0
+    # None = not measured (panel mapping unavailable), distinct from 0.
+    bases_by_basis = {
+        BASIS_TOTAL_RECRUITED: bases,
+        BASIS_TARGET_ASSIGNED: split.get('target_assigned_bases'),
+        BASIS_TARGET_ALIGNED: split.get('target_merged_aligned_bases'),
+    }
+    estimates = {
+        name: None if n is None
+        else n / args.nominal_size if args.nominal_size else 0.0
+        for name, n in bases_by_basis.items()
+    }
+    est = estimates[basis]
 
     status = {
         "sample_id": args.sample_id,
@@ -262,7 +283,14 @@ def main() -> int:
         "total_recruited_bases": bases,
         "nominal_organelle_size": args.nominal_size,
         "coverage_basis": basis,
+        "configured_basis": args.basis,
+        "estimated_cov_by_basis": {
+            name: None if cov is None else round(cov, 2)
+            for name, cov in estimates.items()
+        },
         "sibling_panels_scored": siblings_scored,
+        "target_assigned_bases": None,
+        "target_merged_aligned_bases": None,
         **split,
     }
     if bases:
@@ -296,7 +324,7 @@ def main() -> int:
             check=True,
         )
         # Subsampling is uniform over the whole pool, so the realised
-        # reduction applies to the target-assigned fraction too.
+        # reduction applies to the estimate on any basis.
         realised = total_bases(args.out_fastq) / bases if bases else 0.0
         status["status"] = "ok"
         coverage["post_subsample_cov"] = round(est * realised, 2)

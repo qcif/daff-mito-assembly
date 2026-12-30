@@ -102,6 +102,17 @@ SPECIES_IDENTITY_THRESHOLD = 97.0
 
 BASES_PER_MB = 1_000_000
 
+# Show the whole-read coverage estimate beside the aligned-base one when
+# it is at least this many times larger.
+WHOLE_READ_RATIO = 1.2
+
+# How the gate's deciding estimate was counted, by `coverage_basis`.
+COVERAGE_BASIS_TEXT = {
+    'target_aligned': 'bases aligned to the target reference panel',
+    'target_assigned': 'whole reads assigned to the target organelle',
+    'total_recruited': 'all recruited reads, counted whole',
+}
+
 # NCBI genetic-code translation-table names, short form (task 54
 # §4.4) — covers every table in params.genetic_code_tables (1, 2, 5,
 # 11) plus 4 and 9. An ID outside this map still renders (as
@@ -751,9 +762,9 @@ def build_warnings(metadata: dict) -> list:
             'severity': 'warning',
             'tab': 'Validation',
             'text': (
-                'The sibling-organelle split was unavailable for this '
-                'sample — the coverage estimate may over-state '
-                'target depth (spec §2.1.6).'
+                'The coverage estimate counts every recruited read in '
+                'full, so it may over-state target depth '
+                '(spec §2.1.6).'
             ),
         })
 
@@ -1123,6 +1134,7 @@ def validation_view(metadata: dict) -> dict:
     raw_crosscheck = annotation.get('cds_crosscheck')
     return {
         'gate': gate,
+        'coverage_basis_text': _coverage_basis_text(gate),
         'estimate': estimate,
         'top_hits': top_hits,
         'cds_crosscheck': _crosscheck_view(raw_crosscheck),
@@ -1133,6 +1145,25 @@ def validation_view(metadata: dict) -> dict:
         'charts': _validation_charts(
             gate, estimate, metadata.get('read_qc') or {}, flye_depth),
     }
+
+
+def _coverage_basis_text(gate: dict) -> Optional[str]:
+    """One line naming what the deciding estimate counted. Where that is
+    aligned bases and whole reads would read materially higher, both
+    figures are given. `None` when the basis was not recorded."""
+    basis = gate.get('coverage_basis')
+    if basis not in COVERAGE_BASIS_TEXT:
+        return None
+    cov = gate.get('estimated_cov')
+    text = f'Estimated {cov}× from {COVERAGE_BASIS_TEXT[basis]}'
+    whole = (gate.get('estimated_cov_by_basis') or {}).get('target_assigned')
+    if (
+        basis == 'target_aligned'
+        and whole
+        and whole >= cov * WHOLE_READ_RATIO
+    ):
+        text += f'; {whole}× counting whole reads'
+    return f'{text}.'
 
 
 def _crosscheck_view(raw_crosscheck: Optional[dict]) -> Optional[dict]:

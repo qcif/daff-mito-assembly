@@ -227,6 +227,19 @@ sections are unscheduled backlog.
   [spec §9 item 1](../spec/07-open-questions.md#9-fine-tuning-post-prototype-benchmarking).
   Purity data for the sweep is in task 28 §10.2.
 
+- (task 79, 2026-12-30) **Read-level barcode fallback for samples too
+  thin to assemble** (brief §8 item 2). Barcodes are only cut from Flye
+  contigs, so a single good read covering `COX1` yields nothing today.
+  Mapping recruited reads straight to the barcode proteins could rescue
+  it, with its own confidence label (single-read ONT error, NUMT risk).
+  If built, revisit whether the coverage hard floor is still needed.
+
+- (task 79, 2026-12-30) **Plant floors on an aligned basis.** Plant
+  targets still decide on whole reads because aligned bases read far
+  lower there (fixtures: 254x to 146x `plant_pt`, 28.5x to 5.8x
+  `plant_mt`; client barcode21 13.3x to 7.6x). Switching needs floors
+  set on that basis, from samples with a self-mapped depth.
+
 - (task 28 §10, 2026-08-04) `INT-ANIMAL-01`'s assembly length is not
   stable across recruitment changes — it exceeds `max_cov`, so a
   different recruited pool gives a different subsample and a different
