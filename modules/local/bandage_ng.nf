@@ -32,7 +32,9 @@ process BANDAGE_NG {
     """
 
     stub:
+    // ext.stub_failure: a shell command injected by the failure tests.
     """
+    ${task.ext.stub_failure ?: ''}
     touch ${meta.sample_id}.graph.raw.svg
     """
 }

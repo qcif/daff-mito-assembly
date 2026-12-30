@@ -710,6 +710,22 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
 done
 
 
+# Both report pictures must exist for every assembling fixture: a
+# renderer failure no longer fails the sample, so it is caught here.
+for sample in "${ASSEMBLING_SAMPLES[@]}"; do
+    metadata="$OUTDIR/$sample/metadata.json"
+    for diagnostic in graph_svg organelle_map_svg; do
+        if jq -e ".diagnostics.${diagnostic}.present == true" \
+            "$metadata" > /dev/null; then
+            echo "OK:   $sample $diagnostic present"
+        else
+            echo "FAIL: $sample $diagnostic missing:" \
+                "$(jq -r ".diagnostics.${diagnostic}.unavailable_reason" "$metadata")"
+            FAILED=1
+        fi
+    done
+done
+
 # BANDAGE_NG is real (task 17), and the graph ships as a node-labelled,
 # hover-interactive SVG rather than a flat PNG (task 47). Checked via
 # the COLLATE bundle's diagnostics/ copy, not the assembly/

@@ -2,6 +2,9 @@
 
 import base64
 
+# unavailable_reason of a picture the sample was never going to have.
+DIAGNOSTIC_NOT_APPLICABLE = 'not_applicable'
+
 
 def get_img_src(path):
     """Return the base64 encoded image source as an HTML img src property."""
@@ -46,3 +49,14 @@ def format_bytes(n: int) -> str:
             text = _three_sig_figs(n / factor)
         return f'{text} {unit}'
     return f'{n} B'
+
+
+def unavailable_diagnostics(metadata: dict) -> dict:
+    """Diagnostic name -> reason, for each picture that should exist for
+    this sample but does not. Not-applicable pictures are left out."""
+    return {
+        name: record['unavailable_reason']
+        for name, record in (metadata.get('diagnostics') or {}).items()
+        if record.get('unavailable_reason')
+        and record['unavailable_reason'] != DIAGNOSTIC_NOT_APPLICABLE
+    }

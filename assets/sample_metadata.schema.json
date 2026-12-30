@@ -137,6 +137,17 @@
             }
         },
 
+        "diagnostics": {
+            "type": "object",
+            "description": "Whether each report picture exists. `unavailable_reason` is null when it does, `not_applicable` on a minimal bundle, and otherwise a sentence saying which stage failed or drew nothing. Never affects `sample_status`.",
+            "properties": {
+                "graph_svg": { "$ref": "#/$defs/diagnostic" },
+                "organelle_map_svg": { "$ref": "#/$defs/diagnostic" }
+            },
+            "required": ["graph_svg", "organelle_map_svg"],
+            "additionalProperties": false
+        },
+
         "assembly": {
             "type": ["object", "null"],
             "description": "assembly_info.txt (per-contig stats) + bin_metadata.json (C3 binning decision), inlined.",
@@ -204,5 +215,16 @@
         "sample_status", "sample_status_reason", "bundle",
         "coverage", "provenance"
     ],
-    "additionalProperties": false
+    "additionalProperties": false,
+    "$defs": {
+        "diagnostic": {
+            "type": "object",
+            "properties": {
+                "present": { "type": "boolean" },
+                "unavailable_reason": { "type": ["string", "null"] }
+            },
+            "required": ["present", "unavailable_reason"],
+            "additionalProperties": false
+        }
+    }
 }

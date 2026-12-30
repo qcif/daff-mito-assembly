@@ -32,6 +32,7 @@ import traceback
 from pathlib import Path
 
 from report.run_report import render
+from report.utils import unavailable_diagnostics
 
 # Five-value vocabulary of CONSTITUTION.md principle 7, plus `error` —
 # the value C7 derives itself (spec §6a.4). Order here is the display
@@ -105,6 +106,7 @@ def sample_row(sample_id: str, metadata) -> dict:
                 "pipeline did not reach COLLATE"
             ),
             "recovery": None,
+            "diagnostics_unavailable": [],
             "rotation": None,
             "gate_status": None,
             "coverage": None,
@@ -128,6 +130,8 @@ def sample_row(sample_id: str, metadata) -> dict:
         "sample_status": metadata.get("sample_status"),
         "sample_status_reason": metadata.get("sample_status_reason"),
         "recovery": metadata.get("recovery"),
+        "diagnostics_unavailable": list(
+            unavailable_diagnostics(metadata).values()),
         "rotation": metadata.get("rotation"),
         "gate_status": gate.get("status"),
         "coverage": gate.get("estimated_cov"),

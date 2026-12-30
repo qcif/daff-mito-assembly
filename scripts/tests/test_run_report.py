@@ -424,6 +424,45 @@ PARTIAL = {"completeness": "partial", "reasons": ["target_short"]}
 COMPLETE = {"completeness": "complete", "reasons": []}
 
 
+class TestDiagnosticMissingMarker(unittest.TestCase):
+
+    @staticmethod
+    def _diagnostics(graph_reason):
+        return {
+            "graph_svg": {
+                "present": graph_reason is None,
+                "unavailable_reason": graph_reason},
+            "organelle_map_svg": {
+                "present": True, "unavailable_reason": None},
+        }
+
+    def test_pill_only_on_the_affected_row(self):
+        samples = [
+            run_report.sample_row("LOST", base_metadata(
+                "LOST", "ok", diagnostics=self._diagnostics("no graph"))),
+            run_report.sample_row("FULL", base_metadata(
+                "FULL", "ok", diagnostics=self._diagnostics(None))),
+            run_report.sample_row("NA", base_metadata(
+                "NA", "fail",
+                diagnostics=self._diagnostics("not_applicable"))),
+            run_report.sample_row("OLD", base_metadata("OLD", "ok")),
+            run_report.sample_row("CRASHED", None),
+        ]
+        self.assertEqual(
+            [row["diagnostics_unavailable"] for row in samples],
+            [["no graph"], [], [], [], []])
+        manifest = {
+            "sample_count": len(samples), "samples": samples,
+            "status_breakdown": {"ok": 3, "fail": 1, "error": 1},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "run-report.html"
+            run_report_mod.render(manifest, TEMPLATE_DIR, STATIC_DIR, out)
+            html = out.read_text()
+        self.assertEqual(html.count('diagnostic-missing-pill"'), 1)
+        self.assertIn('title="no graph"', html)
+
+
 class TestPartialMarker(unittest.TestCase):
     def test_sample_row_passes_recovery_through(self):
         row = run_report.sample_row(

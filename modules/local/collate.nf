@@ -143,17 +143,27 @@ PARAMS_EOF
     stub:
     // Minimal metadata.json recording only what the stub-run wiring checks
     // need: the sample id, the gate branch, whether NanoPlot's reports
-    // arrived and whether DEDUPLICATE ran.
+    // and the two diagnostic pictures arrived and whether DEDUPLICATE
+    // ran. The deliverables are created whenever a target was assembled.
     def qcReason = (nanoplot_raw && nanoplot_clean)
         ? 'null'
         : '"NanoPlot read QC is unavailable (stub)"'
+    def diagnostic = { label, file ->
+        def reason = file ? 'null'
+            : target_fasta ? "\"The ${label} is unavailable (stub)\""
+            : '"not_applicable"'
+        "{\"present\": ${file ? 'true' : 'false'}, \"unavailable_reason\": ${reason}}"
+    }
+    def diagnosticsJson = "{\"graph_svg\": ${diagnostic('assembly graph', graph_svg)}, " +
+        "\"organelle_map_svg\": ${diagnostic('organelle map', organelle_map_svg)}}"
     """
     stub_status=ok
     grep -q '"fail"' ${status_json} && stub_status=fail
     cat <<STUB_EOF > metadata.json
-    {"sample_id": "${meta.sample_id}", "assembly_target": "${meta.assembly_target}", "sample_status": "\$stub_status", "read_qc": {"unavailable_reason": ${qcReason}}, "intake": {"deduplication": {"ran": ${dedup_stats ? 'true' : 'false'}}}}
+    {"sample_id": "${meta.sample_id}", "assembly_target": "${meta.assembly_target}", "sample_status": "\$stub_status", "read_qc": {"unavailable_reason": ${qcReason}}, "diagnostics": ${diagnosticsJson}, "intake": {"deduplication": {"ran": ${dedup_stats ? 'true' : 'false'}}}}
     STUB_EOF
     touch report.html
+    ${target_fasta ? 'touch organelle_assembly.fasta organelle_annotation.gff barcodes.fasta' : ''}
     ${rotation_json ? "mkdir -p diagnostics\n    cp ${rotation_json} diagnostics/rotation.json" : ''}
     """
 }

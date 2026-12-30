@@ -88,7 +88,9 @@ outdir/
 │                         # plastid_isoforms/ — present whenever any
 │                         # upstream stage produced them, independent of
 │                         # whether the sample got a full or minimal bundle
-│                         # (task 42 §4)
+│                         # (task 42 §4). The graph or map may be absent
+│                         # on a full bundle if its stage failed; the
+│                         # reason is in metadata.json's `diagnostics`
 ├── INT-2026-0008/
 │   └── ...
 ├── run_manifest.json     # samplesheet snapshot + reference bundle version + pipeline commit

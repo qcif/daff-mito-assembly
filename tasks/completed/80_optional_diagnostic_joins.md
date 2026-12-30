@@ -4,7 +4,7 @@
 wiring), `bin/collate.py` (C6), the per-sample report, the metadata
 schema, a new stub failure-injection test and spec §2.1.4.
 
-**Status:** not started. **Precondition:** none. Lands before task
+**Status:** complete (2026-12-30). **Precondition:** none. Lands before task
 83_per_position_depth_track.md, whose new depth track is a diagnostic
 and should use the join pattern this task sets up.
 
@@ -172,4 +172,62 @@ missing picture nobody notices.
 
 ## Outcomes
 
-_(fill in on completion)_
+Completed 2026-12-30. Neither picture is read by anything but `COLLATE`,
+so both joins were made optional as planned.
+
+**Choices the brief left open**
+
+- **Renderers now fail normally** (approved by the user, 2026-12-30).
+  `organelle_map.py` and `annotate_graph_svg.py annotate` caught their
+  own errors and exited 0, so their logs never reached `errors/`. The
+  graph script also passed on BandageNG's unlabelled SVG, which was
+  recorded as present. Both now exit non-zero with a traceback, which is
+  safe because the joins are optional.
+- **Two reasons, not one.** A missing file is recorded as "stage failed"
+  with the log path. An empty file means there was nothing to draw and
+  is recorded as "ran but drew nothing", with no log path.
+- **The graph reason names all three stages** in its chain. `COLLATE`
+  only sees that the SVG is absent, not which stage failed.
+- **`not_applicable`** is stored as the value of `unavailable_reason`.
+- **A minimal bundle that has a graph** (`no_assembly`) records it as
+  present. If the graph stage fails on a `no_assembly` sample the record
+  is `not_applicable`, as §2.3 specifies, even though a graph was
+  attempted. The Assembly tab is not shown for that status.
+- **The notice is mirrored to the Overview warnings** as `info`, since
+  spec §6a.1 requires every caveat on another tab to appear there.
+- **`run_manifest.json`** samples gained `diagnostics_unavailable`, which
+  feeds the run-report marker.
+
+**Isoforms join.** The join is unchanged, but its comment was wrong: a
+plant_pt sample dropped by an essential join could leak its isoforms
+right-only. The filters after the two new joins now remove these.
+The isoforms come from `ROTATE_TARGET` since task 81; the order is the same.
+
+**Failure injection.** `beforeScript` fails before Nextflow creates
+`.command.err`, so no log is copied to `errors/`. The new config uses an
+`ext.stub_failure` hook in the two stubs instead. The `COLLATE` stub now
+creates the three deliverables when a target was assembled.
+
+**End-of-run warning.** It said every affected sample has status `error`
+or `invalid_input`, which is wrong for a failed picture or NanoPlot
+report. The wording now covers both.
+
+**Verification**
+
+- Unit tests pass, `bin/` at 100 % branch coverage; flake8 clean.
+- Plain stub run and all four `check_injection.py` cases pass on
+  Nextflow 25.04.0, the CI version.
+- Local check, not in CI: with `EXTRACT_BARCODES` failing for STUB-02
+  while its graph and map succeed, STUB-02 is `error` and never reaches
+  `COLLATE`.
+- Local check, not in CI: malformed bin metadata through the real
+  `ORGANELLE_MAP` process leaves its traceback in
+  `errors/ORGANELLE_MAP/<sample_id>.err`.
+- The new integration assertion was exercised on saved integration
+  bundles with one picture removed. **The full integration run was not
+  done.**
+
+**Noticed, not changed**
+
+- Nextflow 26.04 rejects the repo's config (`Unexpected input: 'if'`, the
+  `WF5_AZURE_POOL` block). Use `NXF_VER=25.04.0` locally.

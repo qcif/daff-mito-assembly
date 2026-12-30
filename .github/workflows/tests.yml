@@ -296,16 +296,19 @@ jobs:
           print('Failure injection OK')
           EOF
 
-      - name: Failure injection — QC-only stage, mixed branches, total loss
+      - name: Failure injection — QC-only stage, mixed branches, total loss, diagnostics
         # NANOPLOT_RAW fails for STUB-02 (QC unavailable, sample kept);
         # the same with the two samples on different gate branches (no
         # right-only join leak); and every sample failing at NANOPLOT_RAW
-        # and CHOPPER (run report still produced, all samples `error`).
+        # and CHOPPER (run report still produced, all samples `error`);
+        # and BANDAGE_NG / ORGANELLE_MAP failing for one sample each
+        # (picture missing, status and deliverables unchanged).
         run: |
           for pair in \
               nanoplot:inject_nanoplot_failure \
               mixed:inject_mixed_branches \
-              all_fail:inject_all_fail; do
+              all_fail:inject_all_fail \
+              diagnostic:inject_diagnostic_failure; do
             case="${pair%%:*}"
             rm -rf "tests/output_${case}"
             nextflow run . -profile stub -stub-run \

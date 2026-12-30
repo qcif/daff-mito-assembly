@@ -27,8 +27,7 @@ Cases:
   8. run_annotate: end-to-end file read/write, including prolog
      stripping on real BandageNG-shaped input.
   9. main(): `allocate` subcommand; `annotate` subcommand normal path;
-     `annotate` exception path with the input SVG present (untouched
-     copy) and absent (empty output) — always exits 0.
+     `annotate` failure raises and writes no output.
   10. segment_bucket (task 52): single-bucket cases, two/three-way
       mixed, an unclassified contig ignored, all-unclassified -> None,
       empty contig_ids -> None.
@@ -386,31 +385,18 @@ class MainTests(unittest.TestCase):
             self.assertEqual(ags.main(), 0)
         self.assertIn('data-node="edge_1"', out.read_text())
 
-    def test_annotate_subcommand_exception_svg_present_left_untouched(self):
+    def test_annotate_subcommand_raises_and_writes_nothing(self):
         svg = _write(self.tmp, "raw.svg", RAW_SVG_3_SEGMENTS)
-        missing_csv = self.tmp / "absent.csv"
         out = self.tmp / "graph.svg"
         argv = [
             "annotate_graph_svg.py", "annotate",
-            "--svg", str(svg), "--sentinels", str(missing_csv),
+            "--svg", str(svg), "--sentinels", str(self.tmp / "absent.csv"),
             "--sample-id", "SAMPLE01", "--out", str(out),
         ]
         with patch.object(sys, "argv", argv):
-            self.assertEqual(ags.main(), 0)
-        self.assertEqual(out.read_text(), RAW_SVG_3_SEGMENTS)
-
-    def test_annotate_subcommand_exception_svg_absent_writes_empty(self):
-        missing_svg = self.tmp / "absent.svg"
-        missing_csv = self.tmp / "absent.csv"
-        out = self.tmp / "graph.svg"
-        argv = [
-            "annotate_graph_svg.py", "annotate",
-            "--svg", str(missing_svg), "--sentinels", str(missing_csv),
-            "--sample-id", "SAMPLE01", "--out", str(out),
-        ]
-        with patch.object(sys, "argv", argv):
-            self.assertEqual(ags.main(), 0)
-        self.assertEqual(out.read_text(), "")
+            with self.assertRaises(FileNotFoundError):
+                ags.main()
+        self.assertFalse(out.exists())
 
 
 class SegmentBucketTests(unittest.TestCase):

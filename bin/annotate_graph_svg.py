@@ -42,10 +42,11 @@ being silently resolved (CONSTITUTION principle 7). A segment with no
 classified traversing contig (or no ``bin_metadata.json`` at all)
 keeps task 47's neutral ``DISPLAY_COLOUR``.
 
-``annotate`` never raises past ``main()`` -- the graph is a diagnostic
-and must not abort a sample (CONSTITUTION principle 8, rule 8). On any
-failure it leaves the input SVG untouched rather than deleting it or
-emitting nothing. A sentinel with no matching path, or a path with no
+A failure exits non-zero with a traceback, so the task's logs are kept
+under ``errors/ANNOTATE_GRAPH_SVG/``. It cannot fail the sample: the
+graph is an optional input to COLLATE (spec §2.1.4). The unlabelled
+input SVG is not passed on, since its placeholder colours could be
+misread as binning buckets. A sentinel with no matching path, or a path with no
 matching sentinel, are both warnings to stderr, not errors. A missing,
 empty or malformed ``bin_metadata.json`` is not an exception at all --
 it degrades to the all-neutral output above.
@@ -353,23 +354,10 @@ def main() -> int:
         run_allocate(args.gfa, args.out)
         return 0
 
-    # annotate: always exits 0 -- a rendering defect must not fail the
-    # sample (CONSTITUTION principle 8). On any failure, leave the
-    # un-annotated input SVG in place rather than deleting or emitting
-    # nothing (rule 18).
-    try:
-        run_annotate(
-            args.svg, args.sentinels, args.assembly_info, args.out,
-            args.sample_id, args.bin_metadata,
-        )
-    except Exception as exc:  # noqa: BLE001 -- diagnostic must not fail
-        print(
-            f'annotate_graph_svg: {args.sample_id}: {exc}', file=sys.stderr)
-        if Path(args.svg).is_file():
-            args.out.write_text(Path(args.svg).read_text())
-        else:
-            args.out.write_text('')
-
+    run_annotate(
+        args.svg, args.sentinels, args.assembly_info, args.out,
+        args.sample_id, args.bin_metadata,
+    )
     return 0
 
 

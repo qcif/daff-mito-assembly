@@ -2677,6 +2677,48 @@ class TestMapTooltips(unittest.TestCase):
             '<g data-gene="cox1"><title>cox1</title></g>', html)
 
 
+class TestDiagnosticNotices(unittest.TestCase):
+
+    REASON = "The picture is unavailable (test)."
+    IDS = {
+        "graph_svg": 'id="graph-unavailable"',
+        "organelle_map_svg": 'id="map-unavailable"',
+    }
+
+    def _metadata(self, reasons, status="ok"):
+        return base_metadata(status, diagnostics={
+            name: {"present": name not in reasons,
+                   "unavailable_reason": reasons.get(name)}
+            for name in self.IDS})
+
+    def test_notice_shown_only_for_the_missing_picture(self):
+        for name, element_id in self.IDS.items():
+            with self.subTest(missing=name):
+                metadata = self._metadata({name: self.REASON})
+                page = _render(metadata)
+                for other, other_id in self.IDS.items():
+                    self.assertEqual(other_id in page, other == name)
+                self.assertIn(
+                    {"severity": "info", "tab": "Assembly",
+                     "text": self.REASON},
+                    report_mod.build_warnings(metadata))
+                self.assertEqual(
+                    report_mod.key_findings(metadata),
+                    report_mod.key_findings(base_metadata("ok")))
+
+    def test_no_notice_when_nothing_is_missing(self):
+        not_applicable = self._metadata(
+            {name: "not_applicable" for name in self.IDS}, status="fail")
+        for metadata in (
+            self._metadata({}), not_applicable, base_metadata("ok"),
+        ):
+            page = _render(metadata)
+            for element_id in self.IDS.values():
+                self.assertNotIn(element_id, page)
+            self.assertNotIn("not_applicable", [
+                w["text"] for w in report_mod.build_warnings(metadata)])
+
+
 class TestShowDuplicatesSwitch(unittest.TestCase):
 
     SWITCH_ID = 'id="show-secondary-loci"'

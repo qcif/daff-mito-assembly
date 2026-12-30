@@ -3,8 +3,8 @@
 
 Usage: check_injection.py CASE OUTDIR CONSOLE_LOG TASKS_TSV
 
-CASE is one of: nanoplot, mixed, all_fail. TASKS_TSV is the output of
-`nextflow log last -f name,status`.
+CASE is one of: nanoplot, mixed, all_fail, diagnostic. TASKS_TSV is the
+output of `nextflow log last -f name,status`.
 """
 
 import json
@@ -14,6 +14,13 @@ from pathlib import Path
 SAMPLES = ['STUB-01', 'STUB-02']
 WARNING = 'WF5 WARNING:'
 QC_UNAVAILABLE = 'NanoPlot read QC is unavailable'
+DELIVERABLES = [
+    'organelle_assembly.fasta', 'organelle_annotation.gff', 'barcodes.fasta']
+# The diagnostic case: sample -> (failed process, metadata.json key).
+DIAGNOSTIC_FAILURES = {
+    'STUB-01': ('BANDAGE_NG', 'graph_svg'),
+    'STUB-02': ('ORGANELLE_MAP', 'organelle_map_svg'),
+}
 
 
 def load_tasks(path):
@@ -23,6 +30,40 @@ def load_tasks(path):
         tasks.setdefault(name.split(' (')[0], []).append(
             (name, status))
     return tasks
+
+
+def check_diagnostics(out, by_id):
+    """Each sample lost exactly one picture and nothing else."""
+    errors = []
+    for sample_id, (process, lost) in DIAGNOSTIC_FAILURES.items():
+        sample_dir = out / sample_id
+        meta = json.loads((sample_dir / 'metadata.json').read_text())
+        for status in (
+            meta['sample_status'], by_id[sample_id]['sample_status'],
+        ):
+            if status != 'ok':
+                errors.append(f'{sample_id} sample_status is {status}')
+        for fname in DELIVERABLES:
+            if not (sample_dir / fname).exists():
+                errors.append(f'Missing {sample_id}/{fname}')
+        for name, record in meta['diagnostics'].items():
+            reason = record['unavailable_reason']
+            if name == lost:
+                if record['present'] or 'unavailable' not in (reason or ''):
+                    errors.append(f'{sample_id} {name} not unavailable')
+            elif not record['present'] or reason is not None:
+                errors.append(f'{sample_id} {name} unexpectedly missing')
+        if len(by_id[sample_id]['diagnostics_unavailable']) != 1:
+            errors.append(f'{sample_id} run manifest lacks the reason')
+    logs = sorted(
+        str(p.relative_to(out / 'errors'))
+        for p in (out / 'errors').rglob('*.err'))
+    expected = sorted(
+        f'{process}/{sample_id}.err'
+        for sample_id, (process, _) in DIAGNOSTIC_FAILURES.items())
+    if logs != expected:
+        errors.append(f'errors/ holds {logs}, expected {expected}')
+    return errors
 
 
 def main(case, outdir, console_log, tasks_tsv):
@@ -55,6 +96,8 @@ def main(case, outdir, console_log, tasks_tsv):
             for fname in ('metadata.json', 'report.html'):
                 if not (out / sample_id / fname).exists():
                     errors.append(f'Missing {sample_id}/{fname}')
+        if case == 'diagnostic':
+            return report(case, errors + check_diagnostics(out, by_id))
         meta1 = json.loads((out / 'STUB-01' / 'metadata.json').read_text())
         meta2 = json.loads((out / 'STUB-02' / 'metadata.json').read_text())
         if meta1['read_qc']['unavailable_reason'] is not None:
@@ -64,7 +107,10 @@ def main(case, outdir, console_log, tasks_tsv):
         expected = 'fail' if case == 'mixed' else 'ok'
         if meta2['sample_status'] != expected:
             errors.append(f'STUB-02 sample_status != {expected}')
+    return report(case, errors)
 
+
+def report(case, errors):
     if errors:
         for e in errors:
             print(f'ERROR: {e}', file=sys.stderr)
