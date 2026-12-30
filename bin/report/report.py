@@ -880,6 +880,15 @@ ROTATION_NO_ANCHOR = (
     'arbitrary origin.'
 )
 ROTATION_NOT_CIRCULAR = 'Not rotated: contig is linear.'
+FRAME_LSC_NO_ANCHOR = (
+    'LSC orientation not set: no anchor gene found; coordinates follow '
+    'Flye\'s arbitrary choice.'
+)
+FRAME_BAD_JUNCTIONS = (
+    'The assembly graph does not confirm how the plastome regions (LSC, '
+    'IR, SSC) join. Sequence and genes at the region boundaries may be '
+    'wrong; check the assembly graph.'
+)
 TANDEM_COLLAPSED = (
     'Flye assembled this contig as {copies} tandem copies of the genome '
     '({input_bp:,} bp). One copy was kept ({output_bp:,} bp){start}.'
@@ -920,11 +929,24 @@ def tandem_line(c: dict):
     return None
 
 
+def frame_lines(frame: dict) -> list:
+    """Warnings for a reoriented plastome: no LSC anchor gene, or graph
+    links that do not support its junctions. Success adds no message."""
+    texts = []
+    if frame.get('lsc') == 'no_anchor':
+        texts.append(FRAME_LSC_NO_ANCHOR)
+    if frame.get('junctions') == 'link_inconsistent':
+        texts.append(FRAME_BAD_JUNCTIONS)
+    return [{'text': text, 'severity': 'warning'} for text in texts]
+
+
 def rotation_lines(metadata: dict) -> list:
     """Messages per circular target contig: its rotation (task 76 §3.5)
-    and any tandem collapse (task 75); nothing for targets with neither
-    configured."""
+    and any tandem collapse (task 75), or a plastome's orientation
+    warnings; nothing for targets with none configured."""
     rotation = metadata.get('rotation') or {}
+    if rotation.get('plant_pt_frame'):
+        return frame_lines(rotation['plant_pt_frame'])
     multi = len(rotation.get('contigs') or []) > 1
     lines = []
     for c in rotation.get('contigs') or []:

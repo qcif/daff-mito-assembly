@@ -116,6 +116,10 @@ BARCODE_PARTIAL_MIN_NT=100
 # an expected offset.
 ROTATION_COX1_TOLERANCE_BP=30
 
+# psbA is the first protein gene of a conventionally written plastome. The
+# window is wide so that assembly length variation cannot break the check.
+PLASTOME_PSBA_WINDOW_BP=5000
+
 # --- Per-sample structural checks (always applicable) ---
 # Use -e (exists) not -s (non-empty): stub script blocks produce empty placeholder
 # files until real tools land. Content checks are in the biology blocks below.
@@ -1036,9 +1040,9 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
 done
 
 # ROTATE_TARGET (task 76): animal_mt circular contigs are rotated to start
-# at COX1 on the forward strand; targets with no configured anchors pass
-# through. reverse_complemented is not asserted — it follows Flye's
-# output strand.
+# at COX1 on the forward strand; plant_pt plastomes are turned to the
+# conventional LSC and SSC orientations. Which way a contig or region was
+# turned is not asserted — it follows Flye's output strand.
 for sample in "${ASSEMBLING_SAMPLES[@]}"; do
     rotation_json="$OUTDIR/$sample/diagnostics/rotation.json"
     if [[ ! -s "$rotation_json" ]]; then
@@ -1048,13 +1052,41 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
     fi
     rotation_status=$(jq -r '.status' "$rotation_json")
     if [[ "${SAMPLE_TARGET[$sample]}" != animal_mt ]]; then
-        if [[ "$rotation_status" == not_configured ]]; then
-            echo "OK:   $sample rotation status not_configured"
+        frame=$(jq -r '.plant_pt_frame
+            | "\(.lsc) \(.lsc_anchor) \(.ssc) \(.ssc_anchor) \(.junctions)"' \
+            "$rotation_json")
+        frame_re='^(oriented|reversed) [A-Za-z0-9]+ (oriented|swapped)'
+        frame_re+=' [A-Za-z0-9]+ link_consistent$'
+        if [[ "$rotation_status" == framed && "$frame" =~ $frame_re \
+                && "$frame" != *null* ]]; then
+            echo "OK:   $sample plastome frame set ($frame)"
         else
-            echo "FAIL: $sample rotation status '$rotation_status'," \
-                 "expected 'not_configured'"
+            echo "FAIL: $sample plastome frame status='$rotation_status'" \
+                 "frame='$frame'"
             FAILED=1
         fi
+
+        if cmp -s "$OUTDIR/$sample/organelle_assembly.fasta" \
+                "$OUTDIR/$sample/diagnostics/plastid_isoforms/path1.fasta"; then
+            echo "OK:   $sample shipped assembly is the reoriented path1"
+        else
+            echo "FAIL: $sample organelle_assembly.fasta differs from" \
+                 "diagnostics/plastid_isoforms/path1.fasta"
+            FAILED=1
+        fi
+
+        psba=$(awk -F'\t' -v w="$PLASTOME_PSBA_WINDOW_BP" '
+            $3=="mRNA" && $7=="-" && $5 <= w && $9 ~ /_psbA[ ;]/ {n++}
+            END {print n+0}' "$OUTDIR/$sample/organelle_annotation.gff")
+        if (( psba == 1 )); then
+            echo "OK:   $sample psbA on - strand within the first" \
+                 "${PLASTOME_PSBA_WINDOW_BP} bp"
+        else
+            echo "FAIL: $sample ${psba} psbA features on - strand within" \
+                 "the first ${PLASTOME_PSBA_WINDOW_BP} bp, expected 1"
+            FAILED=1
+        fi
+
         bad_tandem=$(jq -r '
             [.contigs[] | select(.tandem.status != "not_tested")
              | .contig_id] | join(",")' "$rotation_json")
