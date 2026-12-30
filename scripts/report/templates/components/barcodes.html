@@ -1,7 +1,6 @@
 {% from "macros/sequence-display.html" import render_view_sequence_button, render_download_sequence_button %}
 {% from "macros/badge.html" import render_badge %}
 {% from "macros/genetic-code.html" import render_genetic_code_badge %}
-{% from "macros/info-badge.html" import info_badge %}
 
 {% macro render_primers(locus) %}
 <div class="text-muted small">
@@ -22,12 +21,12 @@
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title" id="{{ modal_id }}Label">{{ locus.gene }} primers</h5>
+        <h5 class="modal-title" id="{{ modal_id }}Label">{{ locus.gene }}: {{ locus.region }}</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"
           aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p>Region: {{ locus.region }}</p>
+        <p>{{ locus.region_explanation }}</p>
         <table class="table table-sm">
           <thead>
             <tr><th>Direction</th><th>Primer</th><th>Position</th><th>Mismatches</th></tr>
@@ -94,14 +93,13 @@
         </td>
         <td>
           {% if locus.is_primer_defined %}
-          {{ locus.region }} {{ info_badge(locus.region_explanation) }}
+          <button class="btn btn-sm btn-outline-secondary py-0" type="button"
+            data-bs-toggle="modal" data-bs-target="#primersModal{{ loop.index }}">
+            {{ locus.region_label }}
+          </button>
           {% if locus.overlap_warning %}
           {{ render_badge('check region', 'warning', locus.overlap_warning) }}
           {% endif %}
-          <button class="btn btn-sm btn-outline-secondary py-0" type="button"
-            data-bs-toggle="modal" data-bs-target="#primersModal{{ loop.index }}">
-            Primers
-          </button>
           {% else %}
           {{ locus.region or 'CDS' }}
           {% endif %}

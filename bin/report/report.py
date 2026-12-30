@@ -177,6 +177,12 @@ BARCODE_DROPOUT_REASONS = {
 }
 
 BARCODE_METHOD_PRIMERS = "primers"
+# Short button label for a primer-defined region, by a word in its name.
+BARCODE_REGION_LABELS = {
+    "spacer": "Intergenic barcode",
+    "intron": "Intron barcode",
+    "rRNA": "rRNA barcode",
+}
 
 # Shown for a barcode cut out between two primers rather than from the
 # gene it is named after.
@@ -1484,6 +1490,9 @@ def _primer_locus_view(locus: dict) -> dict:
     ]
     return {
         'is_primer_defined': True,
+        'region_label': next(
+            (label for word, label in BARCODE_REGION_LABELS.items()
+             if word in locus['region']), locus['region']),
         'region_explanation': BARCODE_REGION_EXPLANATION.format(**names),
         'overlap_warning': (
             BARCODE_NO_GENE_OVERLAP_EXPLANATION.format(**names)

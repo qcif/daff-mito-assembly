@@ -1971,7 +1971,21 @@ class TestBarcodesView(unittest.TestCase):
         table = html[html.index("Recovered barcodes"):
                      html.index('id="primersModal1"')]
         self.assertNotIn("trnHf_05", table)
-        self.assertIn("trnL primers", html)
+        self.assertNotIn("coordinates differ", table)
+        self.assertIn("coordinates differ", html)
+        self.assertIn("trnL: trnH-psbA spacer", html)
+
+    def test_region_button_labels(self):
+        for region, label in (
+            ("trnH-psbA spacer", "Intergenic barcode"),
+            ("trnL-UAA intron", "Intron barcode"),
+            ("partial 16S rRNA", "rRNA barcode"),
+            ("new region", "new region"),
+        ):
+            view, html = self._render_barcodes(
+                self._primer_locus(region=region))
+            self.assertEqual(view["recovered"][0]["region_label"], label)
+            self.assertIn(label, html)
 
     def test_ignored_weaker_products_are_stated(self):
         for n, text in (("1", "1 weaker primer match ignored"),
