@@ -235,10 +235,12 @@ sections are unscheduled backlog.
   If built, revisit whether the coverage hard floor is still needed.
 
 - (task 79, 2026-12-30) **Plant floors on an aligned basis.** Plant
-  targets still decide on whole reads because aligned bases read far
-  lower there (fixtures: 254x to 146x `plant_pt`, 28.5x to 5.8x
-  `plant_mt`; client barcode21 13.3x to 7.6x). Switching needs floors
-  set on that basis, from samples with a self-mapped depth.
+  targets still decide on whole reads, which over-state depth: on the
+  fixtures `plant_pt` reads 254x whole, 146x aligned, 154x self-mapped,
+  and `plant_mt` 28.5x, 5.8x, 6x. Aligned is the better basis, but on
+  the 10x floor it would fail the `plant_mt` fixture and client
+  barcode21 (13.3x to 7.6x). Set plant hard floors on that basis first,
+  as task 79 did for `animal_mt`.
 
 - (task 28 §10, 2026-08-04) `INT-ANIMAL-01`'s assembly length is not
   stable across recruitment changes — it exceeds `max_cov`, so a
@@ -248,6 +250,12 @@ sections are unscheduled backlog.
   note that the subsample seed is already pinned (`params.seqtk_seed`)
   and Flye still varies between runs, so assembly length will not
   stabilise. Task 76's rotation stabilises coordinates, not length.
+
+- (task 79, 2026-12-30) **`INT-PLANT-01-mt` can lose `cox1` between
+  runs.** On identical gated reads Flye gave 422,015 bp with every locus
+  twice and 378,696 bp without `cox1` once (at 4 CPUs rather than CI's
+  2), which fails the `recovery.completeness` assertion. If the nightly
+  fails this way, relax the assertion for this fixture or replace it.
 
 - (task 76, 2026-10-21) **Follow-up from animal_mt rotation.** A
   circular-aware C8 crosscheck, so an annotator call and a miniprot

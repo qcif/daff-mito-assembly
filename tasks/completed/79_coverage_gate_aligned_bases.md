@@ -4,7 +4,7 @@
 `nextflow.config`, the per-sample report's Validation tab, the
 integration fixture bounds and spec §2.1.
 
-**Status:** not started. **Precondition:** none. Should land before task
+**Status:** complete (2026-12-30). **Precondition:** none. Should land before task
 83_per_position_depth_track.md, which gives this task's acceptance check
 a per-sample ground truth to compare against.
 
@@ -232,4 +232,91 @@ Cover, at 100 % branch coverage for C2:
 
 ## Outcomes
 
-_(fill in on completion)_
+### Deviation: `animal_mt` hard floor lowered to 3× (approved)
+
+Section 1 ruled out changing the floors. With aligned bases and the 10×
+floor, R2-INSECT-barcode06 falls from 13.1× to 5.8× and becomes a
+`fail`, losing the four loci (including `COX1`) it yields today. The
+10× value was set against an estimate that over-reads, so keeping it
+would have raised the floor in real terms. Judging the hard floor on
+whole reads was considered and rejected: it has no biological basis and
+keeps the over-count. 5× was proposed; the user chose 3× for more margin
+under barcode06. Removing the floor was also considered: barcodes are
+cut from Flye contigs, so a sample too thin to assemble yields nothing
+either way. A read-level fallback is noted in tasks/todo.md.
+
+### Measurement (§3.2)
+
+Client samples: task 68's recruited reads (masked panel, identical
+`animal_mt.mmi` in v2026.10, v2026.10_1 and v2026.11), C2 run standalone.
+Depth is the median per base from task 68's self-mapped PAFs, counting
+alignments of at least 1 kb or half the read, at 80 % identity. Fixtures:
+the integration run below, recruited reads mapped back with
+`minimap2 -c`, because PAF identity without base-level alignment is too
+low on these older, noisier reads. "New status" uses the 3× floor.
+
+| Sample | Old estimate | New estimate | Self-mapped | Old status | New status |
+|---|---|---|---|---|---|
+| R2-INSECT-barcode05 | 123.4× | 86.7× | 59× | ok | ok |
+| R2-INSECT-barcode06 | 13.1× | 5.8× | 4× (5 alignments) | low_coverage | low_coverage (`fail` at 10×) |
+| R2-INSECT-barcode08 | 0.26× | 0.14× | no contig | fail | fail |
+| R2-INSECT-barcode13 | 960× | 895× | 1146× | ok | ok |
+| R2-INSECT-barcode14 | 0.71× | 0.20× | no contig | fail | fail |
+| R3-barcode20 | 76.4× | 24.6× | 23× | ok | **low_coverage** |
+| `INT-ANIMAL-01` | 573.4× | 148.1× | 116× | ok | ok |
+| `INT-PLANT-01-pt` | 254.1× | 146.1× | 154× | ok | ok (stays on `read`) |
+| `INT-PLANT-01-mt` | 28.5× | 5.8× | 6× | low_coverage | low_coverage (stays on `read`) |
+
+- New / self-mapped ratio on the client samples is 0.8–1.5; the old
+  ratio was 0.8–3.3. barcode13 is the one sample that moves slightly
+  away from 1 (0.84 to 0.78).
+- The downward bias expected in §2.2 did not show: three of four client
+  samples still read at or above true depth.
+- barcode06 was not re-run through the full pipeline. At 5.8× it passes
+  through unsubsampled, so Flye gets the same reads as in task 68's run,
+  which recovered four loci.
+
+### Plant targets stay on `read`
+
+Aligned bases match self-mapped depth on both plant fixtures, so they
+are the better measure there too. The change is not small, though, and
+on the 10× floor it would turn `INT-PLANT-01-mt` (5.8×) and client
+barcode21 (13.3× to 7.6×, `target_merged_aligned_bases` from the task 71
+run) into `fail`. Plant floors need setting first; see tasks/todo.md.
+
+### Fixture bounds
+
+- The current bound was [350, 800], not [200, 500]: the 2026-12-29
+  nightly reported 573.42× in [350, 800]. Task 68's 294.1× pre-dates its
+  fixture rebuild.
+- `INT-ANIMAL-01` now reads 148.05×, bound [100, 200]. No fixture
+  exceeded its ceiling any more, so `conf/integration.config` sets the
+  `animal_mt` ceiling to 75×. That keeps about 51 % of the reads, as the
+  old 300× ceiling did (52 %). The run subsampled 148.05× to 77.16×.
+- `assertions.sh` checks `.subsampled` for every fixture, and the pre-
+  and post-subsample figures where it is true.
+
+### Other additions
+
+- C2 maps to the declared panel on every target and basis, so both
+  figures are always recorded (`estimated_cov_by_basis`). They are null
+  only when the mapping was unavailable.
+- `main.nf` rejects an invalid `basis` at launch; otherwise the error
+  would sit inside an ignored task.
+- The report's `total_recruited` warning blamed a missing sibling split,
+  which was wrong for `animal_mt`. It now says what was counted.
+
+### Test results
+
+- Unit tests: 1130 passed, 100 % branch coverage; flake8 clean. Stub run
+  passes.
+- Integration profile, run on daff-admin (Nextflow 25.04.0, 84 tasks,
+  none failed; the workstation was short of memory). First run: two
+  assertions failed because `INT-PLANT-01-mt` assembled to 378,696 bp
+  without `cox1`. Its gated reads were byte-identical to those from a
+  run on the unmodified gate, which found every locus at 422,015 bp, so
+  the gate change is not the cause; Flye varies between runs. Repeating
+  that assembly at CI's 2 CPUs (first run: 4), with `-resume`, gave
+  422,015 bp and all assertions passed (168 OK). The nightly could hit
+  the same variation; noted in tasks/todo.md. The CI run on `main` is
+  still to be seen.

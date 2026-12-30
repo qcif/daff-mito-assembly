@@ -86,12 +86,13 @@ R3-barcode20 the whole-read estimate was 76× (`ok`) against a true depth
 of about 23×; aligned bases give 25× (`low_coverage`).
 
 **Defaults.** `animal_mt` uses `aligned`. The plant targets stay on
-`read`: their aligned figure is far below the whole-read one for
-reasons that are not carry-over (on the fixtures 146× against 254× for
-`plant_pt` and 5.8× against 28.5× for `plant_mt`, whose panel is
-N-masked for plastid-derived sequence and whose intergenic sequence is
-poorly conserved), so switching them would need its own floors
-([§9 item 2](07-open-questions.md#9-fine-tuning-post-prototype-benchmarking)).
+`read` for now, although their aligned figure is also the more accurate
+one ([§2.1.6](#216-provenance-of-the-two-floors)). Their 10× floor was
+set for the whole-read estimate, and the change is large: `plant_mt`'s
+fixture would go from 28.5× to 5.8× and a client `plant_pt` sample
+(barcode21) from 13.3× to 7.6×, turning both from `low_coverage` into
+`fail`. Switching them needs plant floors set on the aligned basis
+first ([§9 item 2](07-open-questions.md#9-fine-tuning-post-prototype-benchmarking)).
 
 `sample_status.json` always records `total_recruited_bases`,
 `target_assigned_bases`, `target_merged_aligned_bases`, and
@@ -310,13 +311,22 @@ of at least 1 kb or half the read at 80 % identity or better):
 | R3-`barcode20` | 76.4× | 24.6× | 23× | 1.1 |
 
 The whole-read estimate ran 0.8–3.3× true depth; the aligned estimate
-runs 0.8–1.5×. Two biases remain and pull in opposite directions.
+runs 0.8–1.5×. The integration fixtures agree (recruited reads mapped
+back with base-level alignment):
+
+| Fixture | Whole reads | Aligned bases | True depth | Aligned / true |
+|---|---|---|---|---|
+| `INT-ANIMAL-01` | 573.4× | 148.1× | 116× | 1.3 |
+| `INT-PLANT-01-pt` | 254.1× | 146.1× | 154× | 0.9 |
+| `INT-PLANT-01-mt` | 28.5× | 5.8× | 6× | 1.0 |
+
+Two biases remain and pull in opposite directions.
 Aligned bases still include short repeat or NUMT hits on nuclear reads,
-and the nominal 17 kb is larger than a partial assembly, so the estimate
+and a partial assembly is shorter than the nominal size, so the estimate
 can read high. Where the sample's genome does not align to any panel
 record (the AT-rich control region, or genes too divergent from every
 representative) aligned bases under-count, so an under-referenced taxon
-can read low. Four samples do not show which dominates.
+can read low. These samples do not show which dominates.
 
 **The floors pre-date the `aligned` basis.** The 26.18× and 143× figures
 above are whole-read estimates on the unmasked panel. On the current
