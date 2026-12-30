@@ -59,6 +59,8 @@ sys.path.insert(0, str(MODULE_PATH.parent))
 asum = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(asum)
 
+from src import logs  # noqa: E402
+
 
 GENE_SETS = {
     "$schema": "wf5/gene-sets/v1",
@@ -1509,8 +1511,9 @@ class TestHelperUnits(unittest.TestCase):
             asum.parse_attrs("a=1;;noequals;b=2"), {"a": "1", "b": "2"})
 
     def test_parse_gff_line_wrong_column_count(self):
-        self.assertIsNone(
-            asum.parse_gff_line("a\tb\tc", 1, Path("x.gff")))
+        skipped = logs.SkippedRecords("x.gff")
+        self.assertIsNone(asum.parse_gff_line("a\tb\tc", 1, skipped))
+        self.assertEqual(skipped.count, 1)
 
     def test_overlaps_false_different_seqid(self):
         a = {"seqid": "c1", "start": 1, "end": 10}

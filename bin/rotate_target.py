@@ -25,9 +25,14 @@ status (CONSTITUTION principle 8).
 
 import argparse
 import json
+import logging
 import shutil
 import sys
 from pathlib import Path
+
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 SCHEMA = "wf5/rotation/v3"
 
@@ -121,21 +126,33 @@ def parse_hits(path: Path, table: int, anchors: list) -> list:
 
     Each hit is a dict with contig, gene, table, score, start, end
     (1-based, inclusive), strand and query_start. Unusable rows are
-    skipped."""
+    skipped with a warning."""
     hits = []
+    skipped = logs.SkippedRecords(path)
     with open(path) as fh:
-        for raw in fh:
+        for line_no, raw in enumerate(fh, 1):
             line = raw.rstrip("\n")
             if not line or line.startswith("#"):
                 continue
             fields = line.split("\t")
-            if len(fields) != 9 or fields[2] != "mRNA":
+            if len(fields) != 9:
+                skipped.add(line_no, (
+                    f"expected 9 columns, got {len(fields)}; an anchor hit "
+                    "may be lost"))
+                continue
+            if fields[2] != "mRNA":
                 continue
             target = parse_attrs(fields[8]).get("Target", "").split()
             if len(target) < 2:
+                skipped.add(
+                    line_no, "no usable Target attribute; the hit is lost")
                 continue
             gene = target[0].rsplit("_", 1)[-1]
-            if gene not in anchors or fields[6] not in "+-":
+            if gene not in anchors:
+                continue
+            if fields[6] not in "+-":
+                skipped.add(line_no, (
+                    f"{gene} hit has strand {fields[6]!r}; the hit is lost"))
                 continue
             try:
                 hit = {
@@ -148,9 +165,11 @@ def parse_hits(path: Path, table: int, anchors: list) -> list:
                     "strand": fields[6],
                     "query_start": int(target[1]),
                 }
-            except ValueError:
+            except ValueError as exc:
+                skipped.add(line_no, f"{gene} hit: {exc}; the hit is lost")
                 continue
             hits.append(hit)
+    skipped.finish()
     return hits
 
 
@@ -556,6 +575,27 @@ def parse_gff_arg(raw: str) -> tuple:
     return int(table_str), Path(path_str)
 
 
+def log_rotation(rotation: dict) -> None:
+    """Log each contig's outcome and, for a plastome, its frame."""
+    for contig in rotation["contigs"]:
+        LOG.info("Contig %s: %s", contig["contig_id"], logs.fields(
+            status=contig["status"], anchor=contig["anchor_gene"],
+            fallback=contig["fallback"],
+            reverse_complemented=contig["reverse_complemented"],
+            offset=contig["offset"],
+            input_length_bp=contig["input_length_bp"],
+            length_bp=contig["length_bp"],
+            tandem=contig["tandem"]["status"]))
+        if contig["tandem"]["status"] == TANDEM_UNRESOLVED:
+            LOG.warning(
+                "Contig %s repeats every %s bp but is not a whole number of "
+                "copies: it was not cut and may hold the genome more than "
+                "once", contig["contig_id"], contig["tandem"]["period_bp"])
+    if rotation["plant_pt_frame"]:
+        LOG.info(
+            "Plastome frame: %s", logs.fields(**rotation["plant_pt_frame"]))
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--target-fasta", type=Path, required=True)
@@ -587,7 +627,13 @@ def main() -> int:
     p.add_argument("--tandem-min-period-bp", type=int)
     p.add_argument("--out-fasta", type=Path, required=True)
     p.add_argument("--out-json", type=Path, required=True)
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure("rotate_target", args.sample_id, args.log_file)
+    LOG.info("Started: %s", logs.fields(
+        target_fasta=args.target_fasta, anchors=args.anchors or None,
+        lsc_anchors=args.lsc_anchors or None,
+        ssc_anchors=args.ssc_anchors or None, gff_files=len(args.gff)))
 
     anchors = [g for g in args.anchors.split(",") if g]
     lsc_anchors = parse_strand_anchors(args.lsc_anchors)
@@ -600,6 +646,7 @@ def main() -> int:
     for raw in args.gff:
         table, path = parse_gff_arg(raw)
         hits.extend(parse_hits(path, table, genes))
+    LOG.info("Read %d contig(s) and %d anchor hit(s)", len(records), len(hits))
 
     tandem_values = [
         args.tandem_kmer, args.tandem_min_support,
@@ -608,6 +655,9 @@ def main() -> int:
     tandem_params = None
     if all(v is not None for v in tandem_values):
         tandem_params = dict(zip(TANDEM_PARAM_KEYS, tandem_values))
+    LOG.info(
+        "Tandem-duplicate check: %s",
+        logs.fields(**tandem_params) if tandem_params else "not configured")
 
     isoforms = None
     if lsc_anchors or ssc_anchors:
@@ -616,10 +666,13 @@ def main() -> int:
     else:
         out_records, rotation = rotate_all(
             records, bin_metadata, hits, anchors, tandem_params)
+    log_rotation(rotation)
     if args.out_isoforms:
         write_isoforms(args.out_isoforms, isoforms, args.isoforms_in)
     write_fasta(args.out_fasta, out_records)
     args.out_json.write_text(json.dumps(rotation, indent=2) + "\n")
+    LOG.info("Finished: %s", logs.fields(
+        status=rotation["status"], contigs=len(out_records)))
     return 0
 
 

@@ -21,12 +21,17 @@ for this implementation.
 
 import argparse
 import json
+import logging
 import re
 import sys
 from pathlib import Path
 from typing import NamedTuple, Optional
 
 from Bio.Seq import Seq
+
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 
 # spec §3.3/§10: case-insensitive on tag name, type-agnostic on the GFA
@@ -100,6 +105,11 @@ def parse_gfa(gfa_path: Path) -> list:
                     try:
                         depth = float(match.group(1))
                     except ValueError:
+                        LOG.warning(
+                            '%s: edge %s has an unreadable depth (%s): '
+                            'treated as 0, which can change which edge is '
+                            'taken as the inverted repeat',
+                            gfa_path, name, match.group(1))
                         depth = 0.0
                     break
 
@@ -116,19 +126,29 @@ def parse_links(gfa_path: Path) -> set:
     Each link is stored in both of its equivalent forms (spec §3.5).
     """
     links = set()
+    skipped = logs.SkippedRecords(gfa_path)
     with open(gfa_path) as fh:
-        for raw_line in fh:
+        for line_no, raw_line in enumerate(fh, 1):
             fields = raw_line.rstrip('\r\n').split('\t')
-            if fields[0] != 'L' or len(fields) < LINK_MIN_FIELDS:
+            if fields[0] != 'L':
+                continue
+            if len(fields) < LINK_MIN_FIELDS:
+                skipped.add(line_no, (
+                    f'L row has {len(fields)} columns, expected at least '
+                    f'{LINK_MIN_FIELDS}; the graph link is lost'))
                 continue
             start, start_orient, end, end_orient = fields[1:5]
             if start_orient not in OPPOSITE or end_orient not in OPPOSITE:
+                skipped.add(
+                    line_no,
+                    'L row has a bad orientation; the graph link is lost')
                 continue
             links.add(((start, start_orient), (end, end_orient)))
             links.add((
                 (end, OPPOSITE[end_orient]),
                 (start, OPPOSITE[start_orient]),
             ))
+    skipped.finish()
     return links
 
 

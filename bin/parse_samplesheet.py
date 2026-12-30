@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """C1: Validate wf5 sample sheet and emit a normalised JSON array.
 
-Exit 0 on success; exits non-zero with all accumulated errors on stderr.
+Exit 0 on success; exits non-zero with all accumulated errors logged.
 """
 
 import argparse
 import csv
 import json
+import logging
 import re
 import sys
 from datetime import date
 from urllib.parse import urlparse
+
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 REQUIRED_COLUMNS = {'sample_id', 'assembly_target', 'reads'}
 OPTIONAL_COLUMNS = {
@@ -22,6 +27,8 @@ OPTIONAL_COLUMNS = {
 KNOWN_COLUMNS = REQUIRED_COLUMNS | OPTIONAL_COLUMNS
 VALID_ASSEMBLY_TARGETS = {'animal_mt', 'plant_pt', 'plant_mt'}
 SAMPLE_ID_RE = re.compile(r'^[A-Za-z0-9_.-]+$')
+# Folders in <outdir> that hold run-level logs, beside the sample folders.
+RESERVED_SAMPLE_IDS = {'errors', 'logs'}
 ALLOWED_URI_SCHEMES = ('az://',)
 URI_SCHEME_RE = re.compile(r'^([A-Za-z][A-Za-z0-9+.-]*)://')
 READ_KIND_RELATIVE = 'relative'
@@ -36,7 +43,7 @@ def _has_fastq_ext(path_str):
 
 def _fail(errors):
     for err in errors:
-        print(f'ERROR: {err}', file=sys.stderr)
+        LOG.error('%s', err)
     sys.exit(1)
 
 
@@ -48,6 +55,7 @@ def parse_args():
         '--data-dir-set', action='store_true', dest='data_dir_set',
         help='--data_dir was supplied to the workflow (contents not read)')
     parser.add_argument('--out', required=True)
+    logs.add_arguments(parser)
     return parser.parse_args()
 
 
@@ -153,6 +161,11 @@ def _validate_row(row, row_num, seen_ids, errors, warnings, kinds):
             f'{label}: invalid sample_id {sample_id!r}'
             f' — must match [A-Za-z0-9_.-]+'
         )
+    elif sample_id.lower() in RESERVED_SAMPLE_IDS:
+        errors.append(
+            f'{label}: sample_id {sample_id!r} is reserved for the'
+            f' workflow\'s own output folders — choose another name'
+        )
 
     if sample_id in seen_ids:
         errors.append(
@@ -194,6 +207,9 @@ def _validate_row(row, row_num, seen_ids, errors, warnings, kinds):
 
 def main():
     args = parse_args()
+    logs.configure('parse_samplesheet', args.sample_id, args.log_file)
+    LOG.info('Started: %s', logs.fields(
+        samplesheet=args.samplesheet, data_dir_set=args.data_dir_set))
     errors = []
     warnings = []
     rows = []
@@ -218,13 +234,16 @@ def main():
     _check_read_sources(kinds, args.data_dir_set, errors, warnings)
 
     for w in warnings:
-        print(f'WARNING: {w}', file=sys.stderr)
+        LOG.warning('%s', w)
 
     if errors:
         _fail(errors)
 
     with open(args.out, 'w') as fh:
         json.dump(rows, fh, indent=2)
+    LOG.info(
+        'Finished: %d row(s) accepted, %d warning(s)',
+        len(rows), len(warnings))
 
 
 if __name__ == '__main__':  # pragma: no cover

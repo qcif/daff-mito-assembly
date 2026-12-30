@@ -228,6 +228,9 @@ jobs:
           print("Output layout OK")
           EOF
 
+      - name: Verify script logs
+        run: python3 tests/stub/check_logs.py tests/output
+
       - name: Failure injection — FILTLONG fails inside a pipe
         run: |
           rm -rf tests/output_inject
@@ -320,6 +323,23 @@ jobs:
                 "tests/output_${case}" "tests/${case}_console.log" \
                 "tests/${case}_tasks.tsv"
           done
+
+      - name: Failure injection — VALIDATE_SAMPLESHEET aborts the run
+        run: |
+          out=tests/output_validate
+          rm -rf "${out}"
+          if nextflow run . -profile stub -stub-run --outdir "${out}" \
+              -c tests/stub/inject_validate_failure.config \
+              > tests/validate_console.log 2>&1; then
+            echo "ERROR: the run did not fail" >&2
+            exit 1
+          fi
+          grep -F 'WF5 TASK FAILED (run aborted): VALIDATE_SAMPLESHEET' \
+              tests/validate_console.log
+          logs="${out}/errors/VALIDATE_SAMPLESHEET/VALIDATE_SAMPLESHEET"
+          test -f "${logs}.out"
+          test -f "${logs}.log"
+          grep -F INJECTED "${logs}.err"
 
       - name: Upload Nextflow failure diagnostics
         if: failure()

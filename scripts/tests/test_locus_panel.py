@@ -133,7 +133,9 @@ class TestPanel(unittest.TestCase):
 
     def test_cli_accepts_good_panel(self):
         self.path.write_text(json.dumps({"plant_pt": [PRIMER_LOCUS]}))
-        self.assertEqual(self.main(), (0, ""))
+        code, err = self.main()
+        self.assertEqual(code, 0)
+        self.assertIn("Finished: the panel is valid", err)
 
     def test_cli_rejects_bad_panel_and_bad_json(self):
         for text in ('{"plant_pt": [{}]}', '{'):
@@ -141,7 +143,7 @@ class TestPanel(unittest.TestCase):
                 self.path.write_text(text)
                 code, err = self.main()
                 self.assertEqual(code, 1)
-                self.assertIn("ERROR: locus panel", err)
+                self.assertIn("ERROR locus_panel [-] Locus panel", err)
 
 
 if __name__ == "__main__":

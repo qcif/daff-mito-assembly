@@ -13,8 +13,11 @@
 process EXTRACT_BARCODES {
     tag          "${meta.sample_id}"
     label        'process_low'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/barcodes",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(target_fasta), path(cds_gff), path(genetic_code_json),
@@ -27,6 +30,7 @@ process EXTRACT_BARCODES {
           path("barcodes.fasta"),
           path("${meta.sample_id}.coords.gff"),
           path("${meta.sample_id}.validation.tsv"), emit: barcodes
+    path "logs/EXTRACT_BARCODES.log", emit: log
 
     script:
     def codes = params.genetic_code_tables[meta.assembly_target].join(',')
@@ -34,6 +38,8 @@ process EXTRACT_BARCODES {
     def single_copy = params.annotate[meta.assembly_target].single_copy ? '--single-copy' : ''
     """
     validate_barcodes.py \\
+        --log-file logs/EXTRACT_BARCODES.log \\
+        --sample-id ${meta.sample_id} \\
         --cds-gff ${cds_gff} \\
         --target-fasta ${target_fasta} \\
         --assembly-target ${meta.assembly_target} \\
@@ -51,6 +57,8 @@ process EXTRACT_BARCODES {
 
     stub:
     """
+    mkdir -p logs
+    touch logs/EXTRACT_BARCODES.log
     touch barcodes.fasta ${meta.sample_id}.coords.gff ${meta.sample_id}.validation.tsv
     """
 }

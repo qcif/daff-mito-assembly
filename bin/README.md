@@ -22,4 +22,36 @@ One file per custom-logic component (plan.md §2.2):
 | `render_report.py` | C6/C7 | 15 COLLATE, 16 RUN_REPORT | P4a |
 | `run_report.py` | C7 | 16 RUN_REPORT | P4 |
 
+`src/` holds code shared by the scripts that is not a component itself.
+
+## Logging
+
+All scripts log through `src/logs.py` (format and levels: spec §2.2). To
+set it up in a new script:
+
+```python
+import logging
+
+from src import logs
+
+LOG = logging.getLogger(__name__)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    # ... the script's own arguments first
+    logs.add_arguments(parser)  # --log-file, --sample-id
+    args = parser.parse_args()
+    logs.configure('my_script', args.sample_id, args.log_file)
+    LOG.info('Started: %s', logs.fields(threshold=args.threshold))
+```
+
+- Call `configure()` only in `main()`. Shared modules just get a logger.
+- Use `logs.SkippedRecords` for input lines that cannot be used.
+- In the module, pass `--log-file logs/<PROCESS>.log`, declare that file as
+  an output (`emit: log`), create it in the stub, and publish it as the
+  existing modules do.
+- Add the script to `ENTRY_POINTS` in
+  `scripts/tests/test_script_logging.py`.
+
 Requirements are documented in ../scripts/requirements.txt

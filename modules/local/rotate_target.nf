@@ -12,8 +12,11 @@
 process ROTATE_TARGET {
     tag          "${meta.sample_id}"
     label        'process_low'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/rotate",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(target_fasta), path(secondaries),
@@ -24,6 +27,7 @@ process ROTATE_TARGET {
     tuple val(meta), path("rotated/target.fasta"), path(secondaries), emit: binned
     tuple val(meta), path("rotation.json"), emit: rotation
     tuple val(meta), path("plastid_isoforms/"), emit: isoforms
+    path "logs/ROTATE_TARGET.log", emit: log
 
     script:
     def gffArgs = anchor_gffs.collect { f ->
@@ -43,6 +47,8 @@ process ROTATE_TARGET {
     mkdir -p rotated plastid_isoforms
     touch plastid_isoforms/.keep
     rotate_target.py \\
+        --log-file logs/ROTATE_TARGET.log \\
+        --sample-id ${meta.sample_id} \\
         --target-fasta ${target_fasta} \\
         --bin-metadata ${bin_metadata} \\
         ${anchorArgs} \\
@@ -56,6 +62,8 @@ process ROTATE_TARGET {
 
     stub:
     """
+    mkdir -p logs
+    touch logs/ROTATE_TARGET.log
     mkdir -p rotated plastid_isoforms
     touch rotated/target.fasta rotation.json plastid_isoforms/.keep
     """

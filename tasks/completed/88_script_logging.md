@@ -273,4 +273,54 @@ tasks/todo.md notes that `-resume` may reuse results after an edit to
 
 ## Outcomes
 
-_(fill in on completion)_
+All 15 scripts log through `bin/src/logs.py`; every case in §2.3 gives a
+warning and has a unit test. No deviations from the brief's scope.
+
+**Other silent cases found in `bin/`** (§2.3, last note), now reported too:
+
+| Where | What was dropped or replaced |
+|---|---|
+| `plastid_canonicalise.py` | unreadable edge depth became 0; bad `L` rows |
+| `collate.py` | bad rows in `assembly_info.txt`, the BLAST table and NanoStats |
+| `annotate_graph_svg.py` | bad sentinel CSV rows; `S` rows with no name |
+| `annotate_summary.py`, `validate_barcodes.py` | CDS rows with no parent; mRNAs with no CDS |
+| `annotate_summary.py` | MITOS2 exon rows with no parent |
+| `run_report.py` | bundles with no `sample_id`; unknown statuses |
+
+Left alone, because they only affect how a value is displayed:
+`report/results.py` `_cast` and the genetic-code and wall-time fallbacks in
+the report. Samplesheet rows with no `sample_id` are also still ignored by
+`run_report.py`, since `VALIDATE_SAMPLESHEET` has already rejected them.
+
+**Details worth knowing**
+
+- A schema-validation warning names the field and the rule but not the
+  value, because `metadata.json` holds submitter free text.
+- `run_annotate()` in `annotate_graph_svg.py` lost its unused `sample_id`
+  parameter.
+- A failure injected with `beforeScript` leaves no `.command.err`, so the
+  new `VALIDATE_SAMPLESHEET` case uses the `ext.stub_failure` hook.
+- Tests that called a function and read stderr for `WARNING` only passed if
+  an earlier test had set up logging. They now use `assertLogs`.
+
+**Verification**
+
+- Unit tests pass with `bin/` at 100% branch coverage; flake8 clean.
+- Stub runs on Nextflow 25.04.0: script logs in place with
+  `publish_intermediates` on and off; all existing failure injections pass;
+  a failed `VALIDATE_SAMPLESHEET` aborts the run and leaves its logs in
+  `errors/`. A failed `RUN_REPORT` does the same (local check, not in CI).
+- Integration: all assertions pass on the new code. On the old code only
+  the 29 new log checks fail.
+- `metadata.json`, `barcodes.fasta` and `organelle_annotation.gff` are
+  identical before and after for every sample that has them. As a stricter
+  check, every script task of the baseline run was repeated on its own
+  inputs with the new code: all outputs match except a timestamp in
+  `report.html`.
+- The integration run was **not one uninterrupted run**. It was stopped
+  during the last Flye assembly (INT-PLANT-01-mt) and continued with
+  `-resume`, with no code change in between. The other samples' files were
+  compared before the last resume, because resuming then repeated
+  attributes in two GFFs through an older bug, now in tasks/todo.md.
+
+**Follow-ups** are in tasks/todo.md under "From task 88".

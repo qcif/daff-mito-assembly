@@ -19,6 +19,8 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parent.parent.parent / 'bin' / \
     'parse_samplesheet.py'
 
@@ -26,6 +28,7 @@ SCRIPT = Path(__file__).resolve().parent.parent.parent / 'bin' / \
 def _load_module():
     spec = importlib.util.spec_from_file_location(
         'parse_samplesheet', SCRIPT)
+    sys.path.insert(0, str(SCRIPT.parent))
     module = importlib.util.module_from_spec(spec)
     sys.modules['parse_samplesheet'] = module
     spec.loader.exec_module(module)
@@ -374,6 +377,28 @@ class TestFailures:
         result, _ = run(csv, d, tmp_path, capsys)
         assert result.returncode != 0
 
+    @pytest.mark.parametrize(
+        'sample_id', ['logs', 'errors', 'LOGS', 'Errors'])
+    def test_reserved_sample_id_fails(self, sample_id, tmp_path, capsys):
+        csv = write_csv(tmp_path, (
+            'sample_id,assembly_target,reads\n'
+            f'{sample_id},plant_pt,a.fastq.gz\n'
+        ))
+        result, out = run(csv, True, tmp_path, capsys)
+        assert result.returncode != 0
+        assert f'sample_id {sample_id!r} is reserved' in result.stderr
+        assert not out.exists()
+
+    @pytest.mark.parametrize('sample_id', ['logs-01', 'my_errors'])
+    def test_sample_id_containing_reserved_name_ok(
+            self, sample_id, tmp_path, capsys):
+        csv = write_csv(tmp_path, (
+            'sample_id,assembly_target,reads\n'
+            f'{sample_id},plant_pt,a.fastq.gz\n'
+        ))
+        result, _ = run(csv, True, tmp_path, capsys)
+        assert result.returncode == 0, result.stderr
+
     def test_unsupported_reads_extension_fails(self, tmp_path, capsys):
         d = make_data_dir(tmp_path, ['a.bam'])
         csv = write_csv(tmp_path, (
@@ -394,7 +419,7 @@ class TestFailures:
         ))
         result, _ = run(csv, d, tmp_path, capsys)
         assert result.returncode != 0
-        assert result.stderr.count('ERROR:') >= 3
+        assert result.stderr.count(' ERROR parse_samplesheet') >= 3
 
     def test_no_header_row_fails(self, tmp_path, capsys):
         """An empty samplesheet has no fieldnames at all."""

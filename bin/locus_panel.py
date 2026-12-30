@@ -12,8 +12,13 @@ malformed entry, so a bad panel stops a run at launch.
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
+
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 METHOD_CDS = 'protein_alignment'
 METHOD_PRIMERS = 'primers'
@@ -151,12 +156,16 @@ def annotation_names(entries) -> list:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('panel', type=Path)
+    logs.add_arguments(parser)
     args = parser.parse_args()
+    logs.configure('locus_panel', args.sample_id, args.log_file)
+    LOG.info('Started: panel=%s', args.panel)
     try:
         load_panel(args.panel)
     except PanelError as exc:
-        print(f'ERROR: locus panel {args.panel}: {exc}', file=sys.stderr)
+        LOG.error('Locus panel %s: %s', args.panel, exc)
         return 1
+    LOG.info('Finished: the panel is valid')
     return 0
 
 

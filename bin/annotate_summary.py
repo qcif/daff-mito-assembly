@@ -56,6 +56,7 @@ supplementary information, not a pipeline error.
 
 import argparse
 import json
+import logging
 import re
 import sys
 from pathlib import Path
@@ -67,6 +68,9 @@ from annotation_gff import (
     normalise_gene_symbol,
     split_single_copy,
 )
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 GFF_COLUMNS = [
     "seqid", "source", "type", "start", "end",
@@ -167,16 +171,14 @@ def parse_attrs(field: str) -> dict:
     return attrs
 
 
-def parse_gff_line(line: str, line_no: int, path: Path):
-    """Parse one tab-delimited GFF3 line into a dict, or None + a
-    stderr warning if malformed (spec principle 8 — never abort)."""
+def parse_gff_line(line: str, line_no: int, skipped: logs.SkippedRecords):
+    """Parse one tab-delimited GFF3 line into a dict. A malformed line
+    is reported to ``skipped`` and gives None (spec principle 8 — never
+    abort)."""
     fields = line.split("\t")
     if len(fields) != 9:
-        print(
-            f"WARNING: skipping malformed GFF line {line_no} in "
-            f"{path}: expected 9 columns, got {len(fields)}",
-            file=sys.stderr,
-        )
+        skipped.add(line_no, (
+            f"expected 9 columns, got {len(fields)}; a feature may be lost"))
         return None
     try:
         seqid, source, ftype, start, end, score, strand, phase, attr = \
@@ -188,11 +190,7 @@ def parse_gff_line(line: str, line_no: int, path: Path):
         record["raw"] = line
         return record
     except (ValueError, IndexError) as exc:
-        print(
-            f"WARNING: skipping malformed GFF line {line_no} in "
-            f"{path}: {exc}",
-            file=sys.stderr,
-        )
+        skipped.add(line_no, f"{exc}; a feature may be lost")
         return None
 
 
@@ -206,23 +204,23 @@ def parse_cds_gff(path: Path) -> list:
     does not need CIGAR/PAF context, since C8 does no translation.
     """
     mrna = {}
+    mrna_lines = {}
+    skipped = logs.SkippedRecords(path)
     with open(path) as fh:
         for line_no, raw_line in enumerate(fh, 1):
             line = raw_line.rstrip("\n")
             if not line or line.startswith("#"):
                 continue
-            record = parse_gff_line(line, line_no, path)
+            record = parse_gff_line(line, line_no, skipped)
             if record is None:
                 continue
             if record["type"] == "mRNA":
                 attrs = record["attrs"]
                 if "ID" not in attrs or "Target" not in attrs:
-                    print(
-                        f"WARNING: skipping malformed GFF line "
-                        f"{line_no} in {path}: mRNA missing ID/Target",
-                        file=sys.stderr,
-                    )
+                    skipped.add(
+                        line_no, "mRNA missing ID/Target; the hit is lost")
                     continue
+                mrna_lines[attrs["ID"]] = line_no
                 target = attrs["Target"].split()
                 protein_id = target[0]
                 gene = protein_id.rsplit("_", 1)[-1]
@@ -239,10 +237,19 @@ def parse_cds_gff(path: Path) -> list:
                 }
             elif record["type"] == "CDS":
                 parent = record["attrs"].get("Parent")
-                if parent in mrna:
-                    mrna[parent]["cds_lines"].append(line)
-                    mrna[parent]["cds"].append(
-                        (record["start"], record["end"]))
+                if parent not in mrna:
+                    skipped.add(line_no, (
+                        f"CDS row has no usable parent mRNA ({parent}); the "
+                        "exon is lost"))
+                    continue
+                mrna[parent]["cds_lines"].append(line)
+                mrna[parent]["cds"].append((record["start"], record["end"]))
+    for mrna_id, rec in mrna.items():
+        if not rec["cds"]:
+            skipped.add(mrna_lines[mrna_id], (
+                f"mRNA {mrna_id} ({rec['gene']}) has no usable CDS row; the "
+                "hit is lost"))
+    skipped.finish()
     return [rec for rec in mrna.values() if rec["cds"]]
 
 
@@ -313,12 +320,13 @@ def parse_mitos_gff(mitos_dir: Path) -> tuple:
     cds_calls = []
     exons_by_parent = {}
     for gff_path in find_mitos_result_gffs(mitos_dir):
+        skipped = logs.SkippedRecords(gff_path)
         with open(gff_path) as fh:
             for line_no, raw_line in enumerate(fh, 1):
                 line = raw_line.rstrip("\n")
                 if not line or line.startswith("#"):
                     continue
-                record = parse_gff_line(line, line_no, gff_path)
+                record = parse_gff_line(line, line_no, skipped)
                 if record is None:
                     continue
                 if record["type"] in ("tRNA", "rRNA"):
@@ -331,6 +339,11 @@ def parse_mitos_gff(mitos_dir: Path) -> tuple:
                     parent = record["attrs"].get("Parent")
                     if parent:
                         exons_by_parent.setdefault(parent, []).append(record)
+                    else:
+                        skipped.add(line_no, (
+                            "exon row has no Parent; a gene it belongs to "
+                            "cannot be rescued"))
+        skipped.finish()
     return non_cds, cds_calls, exons_by_parent
 
 
@@ -376,12 +389,13 @@ def parse_barrnap_gff(path: Path) -> tuple:
     ids in column 1, so ``seqid`` is passed through unchanged."""
     non_cds = []
     n_unnormalised = 0
+    skipped = logs.SkippedRecords(path)
     with open(path) as fh:
         for line_no, raw_line in enumerate(fh, 1):
             line = raw_line.rstrip("\n")
             if not line or line.startswith("#"):
                 continue
-            record = parse_gff_line(line, line_no, path)
+            record = parse_gff_line(line, line_no, skipped)
             if record is None or record["type"] not in ("tRNA", "rRNA"):
                 continue
             name, note = normalise_barrnap_name(record)
@@ -389,18 +403,16 @@ def parse_barrnap_gff(path: Path) -> tuple:
             if name is None:
                 n_unnormalised += 1
                 record["gene"] = record["attrs"].get("Name", "")
-                print(
-                    f"WARNING: barrnap {record['type']} at "
-                    f"{record['seqid']}:{record['start']}-"
-                    f"{record['end']} has no plastid name for "
-                    f"'{record['gene']}'; keeping the raw name",
-                    file=sys.stderr,
-                )
+                LOG.warning(
+                    "barrnap %s at %s:%d-%d has no plastid name for '%s'; "
+                    "keeping the raw name", record["type"], record["seqid"],
+                    record["start"], record["end"], record["gene"])
             else:
                 fields = record["raw"].split("\t")
                 fields[8] = rewrite_barrnap_attrs(fields[8], name, note)
                 record["raw"] = "\t".join(fields)
             non_cds.append(record)
+    skipped.finish()
     return non_cds, n_unnormalised
 
 
@@ -727,6 +739,9 @@ def run(
     cds_bytes = cds_gff.stat().st_size if cds_gff.exists() else 0
 
     if cds_bytes == 0:
+        LOG.info(
+            "%s is absent or empty: nothing was assembled, so the annotation "
+            "is empty", cds_gff)
         write_gff(out_gff, {}, [])
         summary = {
             "$schema": SCHEMA,
@@ -765,8 +780,12 @@ def run(
     secondary_loci = None
     if single_copy:
         winners_by_gene, secondaries = split_single_copy(winners_by_gene)
+        LOG.info(
+            "Single-copy genome: %d weaker loci left out of the annotation",
+            len(secondaries))
         secondary_loci = secondary_locus_entries(secondaries)
     n_cds = sum(len(w) for w in winners_by_gene.values())
+    LOG.info("%d miniprot hits gave %d CDS features", len(records), n_cds)
 
     non_cds = []
     mitos_cds_calls = []
@@ -823,6 +842,13 @@ def run(
     else:
         status = STATUS_OK
         reason = None
+    LOG.info("Non-CDS annotator: %s", logs.fields(
+        tool=non_cds_source, exit_code=annotator_exit, tRNA=n_trna,
+        rRNA=n_rrna))
+    if status == STATUS_ANNOTATOR_FAILED:
+        LOG.warning(
+            "%s: tRNA and rRNA genes may be missing from the annotation",
+            reason)
 
     crosscheck, rescued, cds_rescued = None, [], None
     if non_cds_source == NON_CDS_MITOS2:
@@ -838,6 +864,12 @@ def run(
             held_back, key=lambda h: h["gene"])
         crosscheck = buckets
         cds_rescued = sorted(r["gene"] for r in rescued)
+        LOG.info(
+            "Genes rescued from MITOS2: %s", ", ".join(cds_rescued) or "none")
+        for held in held_back:
+            LOG.info(
+                "MITOS2-only gene %s not rescued: %s",
+                held["gene"], held["reason"])
 
     completeness, found, missing = (
         protein_coding_completeness(
@@ -897,6 +929,9 @@ def run(
         "canonical_gene_set": gene_set["name"] if gene_set else None,
     }
     out_summary.write_text(json.dumps(summary, indent=2) + "\n")
+    LOG.info("Annotation: %s", logs.fields(
+        status=status, **summary["feature_counts"],
+        genes_missing=",".join(missing or []) or None))
 
 
 def main() -> int:
@@ -932,7 +967,13 @@ def main() -> int:
              "secondary_loci")
     p.add_argument("--out-gff", type=Path, required=True)
     p.add_argument("--out-summary", type=Path, required=True)
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure("annotate_summary", args.sample_id, args.log_file)
+    LOG.info("Started: %s", logs.fields(
+        cds_gff=args.cds_gff, assembly_target=args.assembly_target,
+        mitos_dir=args.mitos_dir, barrnap_gff=args.barrnap_gff,
+        annotator_exit=args.annotator_exit, single_copy=args.single_copy))
 
     genetic_code_annotate = (
         int(args.genetic_code_annotate)
@@ -951,6 +992,7 @@ def main() -> int:
         args.out_gff, args.out_summary, barrnap_gff=args.barrnap_gff,
         single_copy=args.single_copy,
     )
+    LOG.info("Finished: wrote %s", args.out_gff)
     return 0
 
 

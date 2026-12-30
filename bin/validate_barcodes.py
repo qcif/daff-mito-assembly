@@ -69,6 +69,7 @@ error. A malformed locus panel is an error.
 import argparse
 import csv
 import json
+import logging
 import re
 import sys
 from pathlib import Path
@@ -88,6 +89,9 @@ from insilico_pcr import (
 )
 from locus_panel import METHOD_PRIMERS, load_panel
 from rotate_target import is_circular
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 # miniprot(1) manpage cg:Z op vocabulary. M/D advance the genome in
 # whole codons (frame-safe); F/G/N/U/V advance it by an amount that
@@ -177,6 +181,8 @@ def parse_gff(path: Path) -> list:
     is still processed (spec principle 8 — never abort on bad input).
     """
     mrna = {}
+    mrna_lines = {}
+    skipped = logs.SkippedRecords(path)
     pending_cigar = None
     with open(path) as fh:
         for line_no, raw_line in enumerate(fh, 1):
@@ -207,19 +213,27 @@ def parse_gff(path: Path) -> list:
                         'cds': [],
                         'cds_lines': [],
                     }
+                    mrna_lines[attrs['ID']] = line_no
                     pending_cigar = None
                 elif ftype == 'CDS':
                     parent = attrs['Parent']
-                    if parent in mrna:
-                        mrna[parent]['cds'].append((start, end))
-                        mrna[parent]['cds_lines'].append(line)
+                    if parent not in mrna:
+                        skipped.add(line_no, (
+                            f'CDS row has no usable parent mRNA ({parent}); '
+                            'the exon is lost'))
+                        continue
+                    mrna[parent]['cds'].append((start, end))
+                    mrna[parent]['cds_lines'].append(line)
             except (ValueError, KeyError, IndexError) as exc:
-                print(
-                    f'WARNING: skipping malformed GFF line {line_no}: '
-                    f'{exc}',
-                    file=sys.stderr,
-                )
-                continue
+                skipped.add(line_no, (
+                    f'{type(exc).__name__}: {exc}; a gene or exon may be '
+                    'lost'))
+    for mrna_id, rec in mrna.items():
+        if not rec['cds']:
+            skipped.add(mrna_lines[mrna_id], (
+                f"mRNA {mrna_id} ({rec['gene']}) has no usable CDS row; the "
+                'hit is lost'))
+    skipped.finish()
     return [rec for rec in mrna.values() if rec['cds']]
 
 
@@ -773,6 +787,34 @@ def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
             fh, fieldnames=TSV_COLUMNS, delimiter='\t')
         writer.writeheader()
         writer.writerows(tsv_rows)
+    log_loci(tsv_rows)
+
+
+def log_loci(tsv_rows: list) -> None:
+    """Log the outcome of every panel locus, then the totals."""
+    totals = dict.fromkeys(
+        (STATUS_PASS, STATUS_PARTIAL, STATUS_FAIL, STATUS_NOT_FOUND), 0)
+    for row in tsv_rows:
+        totals[row['status']] += 1
+        details = {
+            name: row[name] for name in (
+                'reason', 'seqid', 'start', 'end', 'strand', 'identity',
+                'genetic_code', 'length_nt', 'n_internal_stops')
+            if row[name] not in ('', NOT_APPLICABLE)
+        }
+        LOG.info(
+            'Locus %s: %s', row['gene'],
+            logs.fields(status=row['status'], **details))
+        if row['weaker_products_ignored'] not in ('', NOT_APPLICABLE, 0):
+            LOG.info(
+                'Locus %s: %s weaker primer match(es) ignored',
+                row['gene'], row['weaker_products_ignored'])
+        if row['frame_warning'] not in ('', NOT_APPLICABLE):
+            LOG.warning(
+                'Locus %s: the barcode is %s nt, not a whole number of '
+                'codons, so it probably contains an uncorrected indel',
+                row['gene'], row['length_nt'])
+    LOG.info('Locus totals: %s', logs.fields(**totals))
 
 
 def partial_min_nt_type(value: str) -> int:
@@ -820,7 +862,13 @@ def main() -> int:
     p.add_argument('--out-fasta', type=Path, required=True)
     p.add_argument('--out-coords', type=Path, required=True)
     p.add_argument('--out-tsv', type=Path, required=True)
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure('validate_barcodes', args.sample_id, args.log_file)
+    LOG.info('Started: %s', logs.fields(
+        cds_gff=args.cds_gff, assembly_target=args.assembly_target,
+        genetic_codes=args.genetic_codes, min_identity=args.min_identity,
+        partial_min_nt=args.partial_min_nt, single_copy=args.single_copy))
 
     tables = [int(t) for t in args.genetic_codes.split(',')]
     run(
@@ -831,6 +879,7 @@ def main() -> int:
         single_copy=args.single_copy,
         bin_metadata=args.bin_metadata,
     )
+    LOG.info('Finished: wrote %s', args.out_fasta)
     return 0
 
 

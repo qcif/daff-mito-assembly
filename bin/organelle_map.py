@@ -57,6 +57,7 @@ nothing to draw is not an error; it leaves an empty output file.
 
 import argparse
 import json
+import logging
 import math
 import sys
 from pathlib import Path
@@ -66,6 +67,9 @@ from annotation_gff import (
     exon_components, exons_overlap, parse_annotation_gff,
 )
 from locus_panel import annotation_names
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 RING_RADIUS = 200
 FEATURE_RING_WIDTH = 20
@@ -143,10 +147,12 @@ SECONDARY_NOTE = (
 def parse_non_cds_features(gff_path) -> list:
     """tRNA / rRNA top-level rows. ``annotation_gff.parse_annotation_cds``
     only covers the mRNA/CDS hierarchy (task 40's shared parser), so
-    this stage reads the remaining feature types itself."""
+    this stage reads the remaining feature types itself. Rows with the
+    wrong number of columns are reported by that parser, not here."""
     features = []
+    skipped = logs.SkippedRecords(gff_path)
     with open(gff_path) as fh:
-        for raw_line in fh:
+        for line_no, raw_line in enumerate(fh, 1):
             line = raw_line.rstrip('\n')
             if not line or line.startswith('#'):
                 continue
@@ -164,7 +170,9 @@ def parse_non_cds_features(gff_path) -> list:
                     attrs[key] = value
             try:
                 start_i, end_i = int(start), int(end)
-            except ValueError:
+            except ValueError as exc:
+                skipped.add(line_no, (
+                    f'{ftype} row: {exc}; the gene is missing from the map'))
                 continue
             features.append({
                 'seqid': seqid, 'source': source, 'kind': ftype,
@@ -172,19 +180,30 @@ def parse_non_cds_features(gff_path) -> list:
                 'gene': attrs.get('Name') or attrs.get('gene_id') or ftype,
                 'pident': None, 'qcovhsp': None, 'bitscore': None,
             })
+    skipped.finish()
     return features
 
 
-def load_summary(annotation_summary_path) -> dict:
-    if not annotation_summary_path:
+def load_json(path, missing: str) -> dict:
+    """The JSON object at ``path``, or ``{}`` when it is absent, empty
+    or malformed. ``missing`` says what the map will lack without it."""
+    if not path:
         return {}
-    path = Path(annotation_summary_path)
+    path = Path(path)
     if not path.is_file() or path.stat().st_size == 0:
+        LOG.info('%s is absent or empty: %s', path, missing)
         return {}
     try:
         return json.loads(path.read_text())
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        LOG.warning('%s is not valid JSON (%s): %s', path, exc, missing)
         return {}
+
+
+def load_summary(annotation_summary_path) -> dict:
+    return load_json(
+        annotation_summary_path,
+        'the map has no CDS scores and no secondary loci')
 
 
 def cds_scores_by_id(summary: dict) -> dict:
@@ -205,7 +224,11 @@ def secondary_loci(summary: dict, gff_path) -> list:
     rows = summary.get('secondary_loci') or []
     if not rows:
         return []
-    primaries = {rec['id']: rec for rec in parse_annotation_gff(gff_path)}
+    # cds_features() has already reported this file's bad rows.
+    primaries = {
+        rec['id']: rec
+        for rec in parse_annotation_gff(gff_path, report_skipped=False)
+    }
     loci = []
     for row in rows:
         primary = primaries.get(row.get('primary_mrna_id'))
@@ -238,15 +261,10 @@ def cds_features(gff_path, cds_scores: dict) -> list:
 
 
 def load_bin_metadata(bin_metadata_path) -> dict:
-    if not bin_metadata_path:
-        return {}
-    path = Path(bin_metadata_path)
-    if not path.is_file() or path.stat().st_size == 0:
-        return {}
-    try:
-        return json.loads(path.read_text())
-    except json.JSONDecodeError:
-        return {}
+    return load_json(
+        bin_metadata_path,
+        'the genome length is estimated from the last feature, and plastid '
+        'segments are not drawn')
 
 
 def load_locus_panel(locus_panel_path, assembly_target) -> frozenset:
@@ -256,16 +274,14 @@ def load_locus_panel(locus_panel_path, assembly_target) -> frozenset:
     a non-zero exit (task 54 §5.4)."""
     if not locus_panel_path or not assembly_target:
         return frozenset()
-    path = Path(locus_panel_path)
-    if not path.is_file() or path.stat().st_size == 0:
+    panel = load_json(locus_panel_path, 'barcode loci are not labelled')
+    genes = annotation_names(panel.get(assembly_target))
+    if not genes:
+        LOG.info(
+            'No barcode panel for %s: barcode loci are not labelled',
+            assembly_target)
         return frozenset()
-    try:
-        panel = json.loads(path.read_text())
-    except json.JSONDecodeError:
-        return frozenset()
-    return frozenset(
-        gene.upper()
-        for gene in annotation_names(panel.get(assembly_target)))
+    return frozenset(g.upper() for g in genes)
 
 
 # ── locus clustering ─────────────────────────────────────────────────
@@ -872,17 +888,31 @@ def build_panels(
     loci = cluster_loci(cds_feats, other_feats, panel_genes)
     secondaries = secondary_loci(summary, gff_path)
 
+    LOG.info('Features to draw: %s', logs.fields(
+        loci=len(loci), CDS=len(cds_feats), tRNA_rRNA=len(other_feats),
+        secondary=len(secondaries),
+        barcode_labels=sum(1 for locus in loci if locus['is_barcode'])))
+
     length = genome_length(metadata, loci)
     if not length:
+        LOG.info(
+            'The map is empty: the annotation has no features and the genome '
+            'length is unknown')
         return []
 
     segments = plastid_segments(metadata, length)
     if segments is None:
         return [('path1', loci, length, secondaries)]
+    path2_loci = remap_to_path2(loci, segments)
+    if len(path2_loci) < len(loci):
+        LOG.info(
+            '%d feature(s) span a boundary of the small single-copy region '
+            'and are left out of the path2 panel',
+            len(loci) - len(path2_loci))
     return [
         ('path1', loci, length, secondaries,
          segment_ring(segments, 'path1')),
-        ('path2', remap_to_path2(loci, segments), length,
+        ('path2', path2_loci, length,
          remap_to_path2(secondaries, segments),
          segment_ring(segments, 'path2')),
     ]
@@ -910,11 +940,18 @@ def main() -> int:
     parser.add_argument('--assembly-target', default=None)
     parser.add_argument('--sample-id', required=True)
     parser.add_argument('--out', required=True, type=Path)
+    logs.add_arguments(parser)
     args = parser.parse_args()
+    logs.configure('organelle_map', args.sample_id, args.log_file)
+    LOG.info('Started: %s', logs.fields(
+        gff=args.gff, annotation_summary=args.annotation_summary,
+        bin_metadata=args.bin_metadata,
+        assembly_target=args.assembly_target))
 
     run(
         args.gff, args.annotation_summary, args.bin_metadata, args.out,
         args.locus_panel, args.assembly_target)
+    LOG.info('Finished: wrote %s', args.out)
     return 0
 
 

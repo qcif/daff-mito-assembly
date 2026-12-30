@@ -9,6 +9,8 @@
 process COVERAGE_GATE {
     tag            "${meta.sample_id}"
     label          'process_low'
+    publishDir     "${params.outdir}/${meta.sample_id}",
+                   mode: 'copy', pattern: 'logs/*.log'
     // sample_status.json always published — needed by integration assertions
     // and later re-bundled by COLLATE.
     publishDir     "${params.outdir}/${meta.sample_id}/coverage_gate",
@@ -24,11 +26,13 @@ process COVERAGE_GATE {
     output:
     tuple val(meta), path("${meta.sample_id}.gated.fastq.gz"),
           path("sample_status.json"), path("coverage.json"), emit: gated
+    path "logs/COVERAGE_GATE.log", emit: log
 
     script:
     def limits = params.coverage_limits[meta.assembly_target]
     """
     coverage_gate.py \\
+        --log-file logs/COVERAGE_GATE.log \\
         --reads ${reads} \\
         --sample-id ${meta.sample_id} \\
         --assembly-target ${meta.assembly_target} \\
@@ -50,6 +54,8 @@ process COVERAGE_GATE {
     // to exercise the other branch. Do not invent a fourth status here.
     def stubStatus = task.ext.stub_status ?: 'ok'
     """
+    mkdir -p logs
+    touch logs/COVERAGE_GATE.log
     touch ${meta.sample_id}.gated.fastq.gz
     echo '{"status": "${stubStatus}", "estimated_cov": 150.0}' > sample_status.json
     echo '{"pre_subsample_cov": 150.0, "post_subsample_cov": 150.0}' > coverage.json

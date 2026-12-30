@@ -18,6 +18,7 @@ derived the same way ``annotate_summary.parse_cds_gff`` derives it.
 
 import re
 
+from src import logs
 
 ANTICODON_RE = re.compile(r"\(.*?\)")
 FRAGMENT_SUFFIX_RE = re.compile(r"_\d+$")
@@ -74,21 +75,29 @@ def gene_symbol(attrs: dict) -> str:
     return target[0].rsplit("_", 1)[-1] if target else ""
 
 
-def parse_annotation_gff(path) -> list:
+def parse_annotation_gff(path, report_skipped: bool = True) -> list:
     """Parse mRNA + CDS rows into one record per CDS feature.
     ``identity`` is miniprot's ``Identity=``, ``None`` on a feature
     without one (a rescued MITOS2 call).
 
-    Malformed lines are skipped, not fatal (CONSTITUTION principle 8).
+    Malformed lines are skipped with a warning, not fatal (CONSTITUTION
+    principle 8). ``report_skipped=False`` leaves out the warnings, for
+    a caller that reads the same file again.
     """
     features = {}
+    mrna_lines = {}
+    skipped = logs.SkippedRecords(
+        path, limit=logs.SKIP_LIMIT if report_skipped else 0)
     with open(path) as fh:
-        for raw_line in fh:
+        for line_no, raw_line in enumerate(fh, 1):
             line = raw_line.rstrip("\n")
             if not line or line.startswith("#"):
                 continue
             fields = line.split("\t")
             if len(fields) != 9:
+                skipped.add(line_no, (
+                    f"expected 9 columns, got {len(fields)}; a gene or exon "
+                    "may be lost"))
                 continue
             seqid, source, ftype, start, end, _score, strand, \
                 _phase, attr = fields
@@ -96,6 +105,8 @@ def parse_annotation_gff(path) -> list:
             if ftype == "mRNA":
                 fid = attrs.get("ID")
                 if not fid:
+                    skipped.add(
+                        line_no, "mRNA row has no ID; the gene is lost")
                     continue
                 try:
                     identity = attrs.get("Identity")
@@ -112,16 +123,31 @@ def parse_annotation_gff(path) -> list:
                             else None),
                         "cds": [],
                     }
-                except ValueError:
+                except ValueError as exc:
+                    skipped.add(
+                        line_no, f"mRNA {fid}: {exc}; the gene is lost")
                     continue
+                mrna_lines[fid] = line_no
             elif ftype == "CDS":
                 parent = attrs.get("Parent")
-                if parent in features:
+                if parent not in features:
+                    skipped.add(line_no, (
+                        f"CDS row has no usable parent mRNA ({parent}); the "
+                        "exon is lost"))
+                else:
                     try:
                         features[parent]["cds"].append(
                             (int(start), int(end)))
-                    except ValueError:
-                        continue
+                    except ValueError as exc:
+                        skipped.add(line_no, (
+                            f"CDS of {parent}: {exc}; the exon is lost"))
+    for fid, feature in features.items():
+        if not feature["cds"]:
+            skipped.add(mrna_lines[fid], (
+                f"mRNA {fid} ({feature['gene']}) has no usable CDS row; the "
+                "gene is lost"))
+    if report_skipped:
+        skipped.finish()
     return [f for f in features.values() if f["cds"]]
 
 
