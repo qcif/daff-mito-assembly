@@ -27,12 +27,16 @@ import csv
 import hashlib
 import html
 import json
+import logging
 import sys
 import traceback
 from pathlib import Path
 
 from report.run_report import render
-from report.utils import unavailable_diagnostics
+from report.utils import describe_schema_error, unavailable_diagnostics
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 # Five-value vocabulary of CONSTITUTION.md principle 7, plus `error` —
 # the value C7 derives itself (spec §6a.4). Order here is the display
@@ -55,10 +59,7 @@ def read_json(path):
     try:
         return json.loads(p.read_text())
     except json.JSONDecodeError as exc:
-        print(
-            f"WARNING: {p} is not valid JSON ({exc}) — treated as absent",
-            file=sys.stderr,
-        )
+        LOG.warning("%s is not valid JSON (%s): treated as absent", p, exc)
         return None
 
 
@@ -76,8 +77,8 @@ def sha256_of(path) -> str:
 
 def load_bundles(metadata_paths) -> dict:
     """Every collected metadata.json, keyed by sample_id. A path that
-    fails to parse, or a bundle with no sample_id, is silently dropped
-    rather than raising — the sample it belonged to then reconciles as
+    fails to parse, or a bundle with no sample_id, is dropped with a
+    warning rather than raising — the sample it belonged to then reconciles as
     `error` below regardless of *why* its metadata.json didn't make it
     in, which is the honest state: C7 cannot tell a crash apart from a
     corrupt bundle, and both mean "no trustworthy record survived"."""
@@ -87,6 +88,10 @@ def load_bundles(metadata_paths) -> dict:
         sample_id = (metadata or {}).get("sample_id")
         if sample_id:
             bundles[sample_id] = metadata
+        else:
+            LOG.warning(
+                "%s has no readable sample_id: its sample will be reported "
+                "as an error", path)
     return bundles
 
 
@@ -156,12 +161,22 @@ def build_manifest(args) -> dict:
         sample_row(sample_id, bundles.get(sample_id))
         for sample_id in sample_ids
     ]
+    absent = [s for s in sample_ids if s not in bundles]
+    if absent:
+        LOG.warning(
+            "No metadata.json for %d of %d sample(s), reported as error: %s",
+            len(absent), len(sample_ids), ", ".join(absent))
 
     status_breakdown = {status: 0 for status in STATUS_ORDER}
     for row in samples:
         status = row["sample_status"]
         if status in status_breakdown:
             status_breakdown[status] += 1
+        else:
+            LOG.warning(
+                "Sample %s has unknown status %r: it is not counted in the "
+                "status breakdown", row["sample_id"], status)
+    LOG.info("Samples per status: %s", logs.fields(**status_breakdown))
 
     return {
         "$schema": "wf5/run-manifest/v1",
@@ -198,7 +213,9 @@ def render_run_report(args, manifest: dict) -> None:
         )
     except Exception:  # noqa: BLE001 — rendering must never fail the run
         tb = traceback.format_exc()
-        print(f"WARNING: run-report rendering failed:\n{tb}", file=sys.stderr)
+        LOG.exception(
+            "Run report rendering failed: %s holds a fallback page",
+            args.out_report)
         args.out_report.write_text(
             "<html><body>"
             "<h1>Run report rendering failed</h1>"
@@ -230,7 +247,11 @@ def main() -> int:
                    default=Path("run_manifest.json"))
     p.add_argument("--out-report", type=Path,
                    default=Path("run-report.html"))
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure("run_report", args.sample_id, args.log_file)
+    LOG.info("Started: %s", logs.fields(
+        samplesheet=args.samplesheet, sample_bundles=len(args.metadata_json)))
 
     manifest = build_manifest(args)
 
@@ -240,14 +261,14 @@ def main() -> int:
             jsonschema.validate(
                 manifest, json.loads(args.schema.read_text()))
         except Exception as exc:  # noqa: BLE001 — never fail the run
-            print(
-                f"WARNING: run_manifest.json failed schema validation: "
-                f"{exc}",
-                file=sys.stderr,
-            )
+            LOG.warning(
+                "run_manifest.json failed schema validation: %s",
+                describe_schema_error(exc))
 
     args.out_manifest.write_text(json.dumps(manifest, indent=2) + "\n")
+    LOG.info("Rendering %s", args.out_report)
     render_run_report(args, manifest)
+    LOG.info("Finished: %d sample(s) reported", manifest["sample_count"])
     return 0
 
 

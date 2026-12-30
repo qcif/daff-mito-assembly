@@ -21,6 +21,7 @@ that fact, not a stack trace that takes its siblings down.
 import argparse
 import html
 import json
+import logging
 import sys
 import traceback
 from pathlib import Path
@@ -33,7 +34,21 @@ from pathlib import Path
 # cleanly from a sibling script).
 from annotation_gff import build_alias_index, canonicalise
 from report.report import render as render_report
-from report.utils import DIAGNOSTIC_NOT_APPLICABLE
+from report.utils import DIAGNOSTIC_NOT_APPLICABLE, describe_schema_error
+from src import logs
+
+LOG = logging.getLogger(__name__)
+
+# Arguments naming upstream results. Which ones are absent depends on how
+# far the sample got.
+UPSTREAM_INPUTS = (
+    "intake_json", "dedup_stats", "status_json", "coverage_json",
+    "recruit_stats", "nanoplot_raw", "nanoplot_clean", "bin_metadata_json",
+    "assembly_info", "target_fasta", "blast_tsv", "barcodes_fasta",
+    "secondaries_tsv", "validation_tsv", "annotation_gff",
+    "annotation_summary", "genetic_code_json", "rotation_json",
+    "organelle_map_svg", "graph_svg", "plastid_isoforms", "refs_manifest",
+)
 
 # NanoStats.txt fields consumed for the read_qc block (task 43a §4.1).
 # An explicit allowlist rather than slugifying every line — NanoPlot's
@@ -158,10 +173,7 @@ def read_json(path):
     try:
         return json.loads(p.read_text())
     except json.JSONDecodeError as exc:
-        print(
-            f"WARNING: {p} is not valid JSON ({exc}) — treated as absent",
-            file=sys.stderr,
-        )
+        LOG.warning("%s is not valid JSON (%s): treated as absent", p, exc)
         return None
 
 
@@ -449,11 +461,15 @@ def parse_assembly_info(path):
     if not path or not Path(path).is_file():
         return []
     rows = []
-    for line in Path(path).read_text().splitlines():
+    skipped = logs.SkippedRecords(path)
+    for line_no, line in enumerate(Path(path).read_text().splitlines(), 1):
         if not line or line.startswith("#"):
             continue
         parts = line.rstrip("\n").split("\t")
         if len(parts) < 4:
+            skipped.add(line_no, (
+                f"expected at least 4 columns, got {len(parts)}; the contig "
+                "is missing from the assembly statistics"))
             continue
         rows.append({
             "contig": parts[0],
@@ -461,6 +477,7 @@ def parse_assembly_info(path):
             "coverage": float(parts[2]),
             "circular": parts[3].strip().upper() == "Y",
         })
+    skipped.finish()
     return rows
 
 
@@ -527,11 +544,15 @@ def top_blast_hits(path):
     best = {}
     if not path or not Path(path).is_file():
         return []
-    for line in Path(path).read_text().splitlines():
+    skipped = logs.SkippedRecords(path)
+    for line_no, line in enumerate(Path(path).read_text().splitlines(), 1):
         if not line:
             continue
         fields = line.split("\t")
         if len(fields) < len(cols):
+            skipped.add(line_no, (
+                f"expected {len(cols)} columns, got {len(fields)}; a BLAST "
+                "hit is missing from the report"))
             continue
         row = dict(zip(cols, fields))
         row["pident"] = float(row["pident"])
@@ -542,6 +563,7 @@ def top_blast_hits(path):
         current = best.get(row["qaccver"])
         if current is None or row["bitscore"] > current["bitscore"]:
             best[row["qaccver"]] = row
+    skipped.finish()
     return [best[k] for k in sorted(best)]
 
 
@@ -617,7 +639,8 @@ def parse_nanostats(nanoplot_dir) -> dict:
     if not path.is_file() or path.stat().st_size == 0:
         return None
     result = {}
-    for line in path.read_text().splitlines():
+    skipped = logs.SkippedRecords(path)
+    for line_no, line in enumerate(path.read_text().splitlines(), 1):
         key, sep, value = line.partition("\t")
         if not sep:
             continue
@@ -627,8 +650,10 @@ def parse_nanostats(nanoplot_dir) -> dict:
             continue
         try:
             result[key] = cast(value.strip())
-        except ValueError:
-            continue
+        except ValueError as exc:
+            skipped.add(line_no, (
+                f"{key}: {exc}; the value is missing from the report"))
+    skipped.finish()
     return result or None
 
 
@@ -951,7 +976,7 @@ def main() -> int:
     p.add_argument("--refs-manifest", type=Path, default=None)
     p.add_argument("--schema", type=Path, default=None,
                    help="assets/sample_metadata.schema.json — validated "
-                        "against if given, warned to stderr on mismatch")
+                        "against if given, with a warning on mismatch")
 
     p.add_argument("--params-json", type=Path, default=None,
                    help="Resolved workflow params, for the report's "
@@ -963,9 +988,26 @@ def main() -> int:
 
     p.add_argument("--out-metadata", type=Path, default=Path("metadata.json"))
     p.add_argument("--out-report", type=Path, default=Path("report.html"))
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure("collate", args.sample_id, args.log_file)
+    LOG.info("Started: %s", logs.fields(
+        expected_min_bp=args.expected_min_bp,
+        expected_max_bp=args.expected_max_bp,
+        partial_min_fraction=args.partial_min_fraction))
+    LOG.info("Inputs not supplied: %s", ", ".join(
+        name for name in UPSTREAM_INPUTS
+        if getattr(args, name) is None) or "none")
 
     metadata = build_metadata(args)
+    LOG.info(
+        "Sample status: %s (%s)", metadata["sample_status"],
+        metadata["sample_status_reason"])
+    for record in metadata["diagnostics"].values():
+        reason = record["unavailable_reason"]
+        if reason and reason != DIAGNOSTIC_NOT_APPLICABLE:
+            LOG.warning("%s", reason)
+    LOG.info("Writing the %s bundle", metadata["bundle"])
     assemble_bundle(args, metadata)
 
     if args.schema is not None and args.schema.is_file():
@@ -974,13 +1016,15 @@ def main() -> int:
             jsonschema.validate(
                 metadata, json.loads(args.schema.read_text()))
         except Exception as exc:  # noqa: BLE001 — never fail the sample
-            print(
-                f"WARNING: metadata.json failed schema validation: {exc}",
-                file=sys.stderr,
-            )
+            LOG.warning(
+                "metadata.json failed schema validation: %s",
+                describe_schema_error(exc))
 
     args.out_metadata.write_text(json.dumps(metadata, indent=2) + "\n")
+    LOG.info("Rendering %s", args.out_report)
     render_bundle_report(args, metadata)
+    LOG.info("Finished: %s", logs.fields(
+        sample_status=metadata["sample_status"], bundle=metadata["bundle"]))
     return 0
 
 
@@ -1012,7 +1056,9 @@ def render_bundle_report(args, metadata: dict) -> None:
         )
     except Exception:  # noqa: BLE001 — rendering must never fail the bundle
         tb = traceback.format_exc()
-        print(f"WARNING: report rendering failed:\n{tb}", file=sys.stderr)
+        LOG.exception(
+            "Report rendering failed: %s holds a fallback page",
+            args.out_report)
         sample_id = html.escape(str(metadata.get('sample_id')))
         args.out_report.write_text(
             "<!DOCTYPE html><html><body>"

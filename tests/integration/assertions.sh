@@ -1825,6 +1825,36 @@ if [[ -s "$run_manifest" ]]; then
     fi
 fi
 
+# Every script log of a completed sample is published, has content and
+# reports no error.
+SCRIPT_LOGS=(PARSE_SAMPLESHEET RECRUIT COVERAGE_GATE BIN_TARGET ROTATE_TARGET
+    EXTRACT_BARCODES ANNOTATE TRANSLATE_ANNOTATION_CDS JOIN_ANNOTATION_SCORES
+    ALLOCATE_GRAPH_SENTINELS ANNOTATE_GRAPH_SVG ORGANELLE_MAP COLLATE)
+script_logs=("$OUTDIR/logs/VALIDATE_SAMPLESHEET.log" "$OUTDIR/logs/RUN_REPORT.log")
+for sample in "${ASSEMBLING_SAMPLES[@]}"; do
+    for process in "${SCRIPT_LOGS[@]}"; do
+        script_logs+=("$OUTDIR/$sample/logs/$process.log")
+    done
+    if [[ "${SAMPLE_TARGET[$sample]}" == animal_mt ]]; then
+        script_logs+=("$OUTDIR/$sample/logs/SELECT_GENETIC_CODE.log")
+    fi
+done
+bad_logs=0
+for script_log in "${script_logs[@]}"; do
+    if [[ ! -s "$script_log" ]]; then
+        echo "FAIL: script log missing or empty: $script_log"
+        bad_logs=1
+    elif grep -q ' ERROR ' "$script_log"; then
+        echo "FAIL: script log has an ERROR line: $script_log"
+        bad_logs=1
+    fi
+done
+if [[ "$bad_logs" -eq 0 ]]; then
+    echo "OK:   ${#script_logs[@]} script logs present, none with an ERROR"
+else
+    FAILED=1
+fi
+
 if [[ -e "$OUTDIR/errors" ]]; then
     echo "FAIL: $OUTDIR/errors exists but no task should have failed"
     FAILED=1

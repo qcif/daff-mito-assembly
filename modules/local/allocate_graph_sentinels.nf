@@ -7,6 +7,8 @@
 process ALLOCATE_GRAPH_SENTINELS {
     tag          "${meta.sample_id}"
     label        'process_low'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
 
     input:
     tuple val(meta), path(assembly), path(gfa), path(info)
@@ -14,16 +16,21 @@ process ALLOCATE_GRAPH_SENTINELS {
     output:
     tuple val(meta), path(assembly), path(gfa), path(info),
           path("${meta.sample_id}.sentinels.csv"), emit: sentinels
+    path "logs/ALLOCATE_GRAPH_SENTINELS.log", emit: log
 
     script:
     """
     annotate_graph_svg.py allocate \\
+        --log-file logs/ALLOCATE_GRAPH_SENTINELS.log \\
+        --sample-id ${meta.sample_id} \\
         --gfa ${gfa} \\
         --out ${meta.sample_id}.sentinels.csv
     """
 
     stub:
     """
+    mkdir -p logs
+    touch logs/ALLOCATE_GRAPH_SENTINELS.log
     touch ${meta.sample_id}.sentinels.csv
     """
 }

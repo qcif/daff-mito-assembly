@@ -18,8 +18,11 @@ like the coverage chart can never pick it up by accident.
 """
 
 import json
+import logging
 from pathlib import Path
 from typing import Optional
+
+LOG = logging.getLogger(__name__)
 
 BUCKET_ORDER = ['target', 'secondary', 'off-target']
 
@@ -71,8 +74,12 @@ def load_bin_metadata(bin_metadata_path) -> dict:
         return {}
     path = Path(bin_metadata_path)
     if not path.is_file() or path.stat().st_size == 0:
+        LOG.info('%s is absent or empty: contigs have no bin', path)
         return {}
     try:
         return json.loads(path.read_text())
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        LOG.warning(
+            '%s is not valid JSON (%s): treated as empty, so contigs have no '
+            'bin', path, exc)
         return {}

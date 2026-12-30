@@ -24,7 +24,7 @@ parallel. All downstream stages fan out per-sample; outputs are keyed by
 
 | Column | Required | Description |
 |---|---|---|
-| `sample_id` | yes | Unique per row. Used as the directory name for per-sample outputs. Must match `[A-Za-z0-9_.-]+` — no whitespace, no path separators. |
+| `sample_id` | yes | Unique per row. Used as the directory name for per-sample outputs. Must match `[A-Za-z0-9_.-]+` — no whitespace, no path separators. `logs` and `errors` are reserved in any letter case, because those folders hold run-level logs beside the sample folders. |
 | `assembly_target` | yes | One of `animal_mt`, `plant_pt`, `plant_mt`. Declares which organelle this row assembles ([spec §1a](01-pipeline-flow.md#1a-engineering-constraints) — one row → one organelle). Rows with any other value (including empty) are rejected at parse time. A plant sample where the operator wants both organelles assembled adds two rows (one per target) sharing the same reads. |
 | `reads` | yes | One or more ONT FASTQ locations, **pipe-delimited**. Each is either a **relative path** resolved against `--data_dir` (e.g. sheet says `run17/A.fastq.gz\|run17/A_pass2.fastq.gz`, `--data_dir /data`, → `/data/run17/A.fastq.gz` etc.) or an **`az://` blob URI** (no `--data_dir`). A sheet is all-relative or all-URI, never mixed. Local absolute paths (`/…`, `~`) and any other URI scheme are rejected. Multiple files are concatenated for that sample before `NANOPLOT_RAW`. `.fastq`, `.fastq.gz`, `.fq`, `.fq.gz` all accepted. |
 | `sample_info` | no | Free-text sample information. Carried through to per-sample `metadata.json` and rendered in `report.html`. Ignored by pipeline logic. |
@@ -52,7 +52,7 @@ independent per-sample bundles under `outdir/INT-2026-0007-pt/` and
 **Validation (stage 0):**
 
 - Header row: required columns (`sample_id`, `assembly_target`, `reads`) must be present; optional columns (`sample_info`, `sample_type`, `sample_receipt_date`, `storage_location`) are recognised if present but not required. Order-flexible; case-sensitive. Unknown columns fail parse (guards against typos silently dropping fields).
-- `sample_id` uniqueness enforced across the sheet; duplicates fail parse.
+- `sample_id` uniqueness enforced across the sheet; duplicates fail parse. The reserved names `logs` and `errors` fail too.
 - `reads` entries must be relative paths or `az://<container>/<path>` URIs. Local absolute paths (leading `/` or `~`) fail the row with an error naming URIs as the alternative. The URI scheme allow-list is `az://` only (a constant in C1); other schemes fail at parse. A malformed `az://` (no container or no blob path) fails.
 - A sheet mixing relative and URI entries fails with one error naming both kinds. Relative entries without `--data_dir` fail, listing the rows. A URI-only sheet with `--data_dir` set warns that the flag is unused.
 - `main.nf` resolves every entry to a `Path` on the launcher and existence-checks all of them before any sample starts. Missing files fail the whole run with one error listing every entry — no partial execution. `az://` checks need Azure credentials on the launcher.

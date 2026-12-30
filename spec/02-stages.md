@@ -166,6 +166,17 @@ Implementation:
   dir and the last 20 lines of `.command.err` to the console before
   returning `'ignore'`. The closure reads the work dir through Nextflow's
   path API, which also covers remote work dirs on Azure Batch.
+- Logs of a **failed** task are copied by the same closure to
+  `<outdir>/errors/<PROCESS>/<sample_id>.{out,err,log}`.
+- Logs of a **successful** task that runs one of our scripts
+  ([§2.2](#22-custom-logic-components)) are published to
+  `<outdir>/<sample_id>/logs/<PROCESS>.log`, whatever
+  `params.publish_intermediates` is. Nextflow does not publish the outputs
+  of a failed task, but the same lines are in its stderr.
+- `VALIDATE_SAMPLESHEET` and `RUN_REPORT` serve the whole run and have no
+  sample. The closure returns `'terminate'` for them, so a failure aborts
+  the run. Their logs go to `<outdir>/logs/<PROCESS>.log` on success and
+  `<outdir>/errors/<PROCESS>/<PROCESS>.{out,err,log}` on failure.
 - Corrupt input is data too: `PARSE_SAMPLESHEET` (C1b) checks gzip and
   FASTQ integrity and writes `intake.json`, exiting 0. An `invalid`
   verdict routes the sample straight to `COLLATE` as `invalid_input`.
@@ -383,9 +394,32 @@ decision code — is required. Each item is:
 If you find yourself writing more than ~10 lines of `awk`/`bash` inside
 a `.nf` script, promote it into `bin/` and add an entry here.
 
+**Logging.** Every script logs through the shared module
+`bin/src/logs.py`, one line per message, in UTC, to stderr and to the file
+given by `--log-file`:
+
+```
+2026-12-30T10:15:02Z WARNING bin_target [INT-ANIMAL-01] sibling panel ...
+```
+
+Run-level scripts show `[-]` in place of the sample. Stdout is never used
+for logs, because some scripts write data to it. Minimum messages:
+
+| Level | What |
+|---|---|
+| INFO | Start, with key inputs and the thresholds in force; each slow step before it begins; main counts and decisions, with the reason; finish |
+| WARNING | Anything skipped, treated as absent or replaced by a fallback, naming the file, the line where there is one, and the consequence |
+| ERROR | The task is failing or a deliverable could not be produced; includes the traceback for an exception |
+
+An input that is absent or empty by design is INFO. Skipped lines are
+logged one by one up to a limit, then as a total. Scripts do not log per
+read or per alignment, and never log submitter free text (`sample_info`,
+`sample_type`, `storage_location`). Where the published logs go is in
+[§2.1.4](#214-cross-sample-failure-isolation).
+
 | # | Component | Container | Stage(s) | Purpose | Spec anchor |
 |---|---|---|---|---|---|
-| C1 | `parse_samplesheet.py` | `wf5/samplesheet:<tag>` (thin Python + `pandas`/`csv` + `pyyaml`) | [§2 stage 0](#2-stage-detail) | CSV validation beyond nf-schema's reach: `sample_id` uniqueness across the sheet, pipe-split of `reads`, reads classification (relative path or allow-listed `az://` URI; local absolute paths, other schemes and mixed sheets rejected with actionable errors; `--data-dir-set` flag, no filesystem access), entries emitted verbatim — resolution to `Path`s and the existence check happen on the launcher in `main.nf`, `assembly_target` normalisation + enum check `{animal_mt, plant_pt, plant_mt}`, ISO 8601 date warning-not-fail. Emits a normalised JSON array that Nextflow `splitJson`-consumes into the per-sample channel. | [§0](00-overview.md#0-input-sample-sheet) |
+| C1 | `parse_samplesheet.py` | `wf5/samplesheet:<tag>` (thin Python + `pandas`/`csv` + `pyyaml`) | [§2 stage 0](#2-stage-detail) | CSV validation beyond nf-schema's reach: `sample_id` uniqueness across the sheet, rejection of the reserved `sample_id` values `logs` and `errors` (any letter case; they are run-level folders in `outdir`), pipe-split of `reads`, reads classification (relative path or allow-listed `az://` URI; local absolute paths, other schemes and mixed sheets rejected with actionable errors; `--data-dir-set` flag, no filesystem access), entries emitted verbatim — resolution to `Path`s and the existence check happen on the launcher in `main.nf`, `assembly_target` normalisation + enum check `{animal_mt, plant_pt, plant_mt}`, ISO 8601 date warning-not-fail. Emits a normalised JSON array that Nextflow `splitJson`-consumes into the per-sample channel. | [§0](00-overview.md#0-input-sample-sheet) |
 | C1b | `intake_reads.py` | shares the `neoformit/daff-wf5-scripts` image (Python stdlib only; `VALIDATE_SAMPLESHEET` moved onto it too, closing the unpinned `python:3.12-slim` TODO) | [§2 stage 0](#2-stage-detail) | Per-sample intake check, run inside `PARSE_SAMPLESHEET` (the single consumer of raw reads). For each input file in samplesheet order: gzip detected by magic bytes, whole stream decompressed (truncation, corruption or trailing garbage = `gzip_stream`), then four-line FASTQ structure checked (`truncated_record`, `length_mismatch`, `bad_header`, `bad_separator`, `empty`). Reading stops at a file's first error; every file is still checked. If all pass, writes one gzip FASTQ (gzip inputs byte-concatenated, plain inputs compressed) and `intake.json` (`wf5/intake/v2`: `status` `valid` or `invalid`, per-file records/bytes/error, `total_records`, plus a sample-level `duplicates` block). **Duplicate read IDs** are tracked across every input file of the sample (ID = first header token, without `@`; each ID keeps a short digest of sequence + quality). A repeat with the same digest is *identical* and the sample stays `valid` with `dedup_required: true` (repaired by `DEDUPLICATE`); a repeat with a different sequence or quality is *conflicting* and makes the sample `invalid` (`conflicts` names the file, count and an example ID; C6 words it as `invalid_input`). A structural error wins: duplicates are reported only for a structurally valid sample. **Always exits 0** once `intake.json` is written; an `invalid` verdict is data and `COLLATE` (C6) classifies it `invalid_input`. | [§2.1.4](#214-cross-sample-failure-isolation) |
 | C2 | `coverage_gate.py` | `wf5/coverage-gate:<tag>` (Python stdlib only + `seqkit`/`seqtk`/`minimap2` in `PATH`) | [§2 stage 6](#2-stage-detail) | Reads `seqkit stats -T` output, maps the recruited pool to the declared panel and any sibling panel and splits it by panel ([§2.1.5](#215-sibling-organelle-carry-over-in-the-estimate)), computes `estimated_cov` on the target's configured basis (`--basis`, aligned bases or whole reads — [§2.1.2](#212-estimation-formula)) from the per-target limits table, executes the four-branch decision (soft-fail / degraded passthrough / passthrough / subsample — [§2.1.3](#213-decision-matrix)), invokes `seqtk sample -s $seed` when subsampling, and writes `sample_status.json` + `coverage.json`. **Always exits 0** so a coverage decision is data, not a Nextflow error ([§2.1.4](#214-cross-sample-failure-isolation)); a missing panel index degrades to a whole-pool estimate rather than failing the sample. `minimap2` is in the image from task 25 — C2 is no longer stdlib+`seqkit`/`seqtk` only, and now takes the reference bundle as a staged input. | [§2.1](#21-coverage-gate-2-stage-6) |
 | C3 | `bin_target.py` | `wf5/bin-target:<tag>` (Python + `biopython` + `pysam`/`mappy` for GFA/BAM parsing) | [§2 stage 9](#2-stage-detail) | Per-contig classification per [§3.7](03-organelles.md#37-target-binning-criteria-per-assembly-target): (a) merged-interval aligned fraction + identity vs the declared panel (`${assembly_target}.mmi`), (b) the declared panel out-scoring every sibling organelle panel, with (c) coverage as the dominance ranking among admitted candidates and (d) longest-ORF as a recorded diagnostic only. Thresholds are per-target ([§3.7.6](03-organelles.md#376-revised-per-target-criteria)). Selects the dominant target contig (all candidates for `plant_mt`), records secondaries in a diagnostic TSV, and records circularity from Flye's `circ.` column with end-overlap fallback ([§3.7.4](03-organelles.md#374-circularity-comes-from-flye-not-from-end-overlap)). | [§3.3](03-organelles.md#33-specific-issues-and-decisions), [§3.7](03-organelles.md#37-target-binning-criteria-per-assembly-target), [§9 item 10](07-open-questions.md#9-fine-tuning-post-prototype-benchmarking) |

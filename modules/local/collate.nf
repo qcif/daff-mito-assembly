@@ -71,6 +71,7 @@ process COLLATE {
           path("barcodes.fasta"),
           optional: true, emit: full_bundle
     tuple val(meta), path("diagnostics"), optional: true, emit: diagnostics
+    path "logs/COLLATE.log", emit: log
 
     script:
     def optArg = { flag, val -> val ? "--${flag} ${val}" : '' }
@@ -107,6 +108,8 @@ ${paramsJson}
 PARAMS_EOF
 
     collate.py \\
+        --log-file logs/COLLATE.log \\
+        --sample-id ${meta.sample_id} \\
         --meta-json meta.json \\
         --pipeline-commit '${workflow.commitId ?: workflow.revision ?: "unknown"}' \\
         --workflow-start '${workflow.start.format("yyyy-MM-dd'T'HH:mm:ss")}' \\
@@ -160,6 +163,8 @@ PARAMS_EOF
         "\"organelle_map_svg\": ${diagnostic('organelle map', organelle_map_svg)}, " +
         "\"depth_track\": ${diagnostic('read-depth track', depth_json)}}"
     """
+    mkdir -p logs
+    touch logs/COLLATE.log
     stub_status=ok
     grep -q '"fail"' ${status_json} && stub_status=fail
     cat <<STUB_EOF > metadata.json

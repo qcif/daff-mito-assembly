@@ -15,8 +15,11 @@
 process ANNOTATE_GRAPH_SVG {
     tag          "${meta.sample_id}"
     label        'process_low'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/assembly",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(assembly), path(gfa), path(info),
@@ -24,10 +27,12 @@ process ANNOTATE_GRAPH_SVG {
 
     output:
     tuple val(meta), path("${meta.sample_id}.graph.svg"), emit: graph
+    path "logs/ANNOTATE_GRAPH_SVG.log", emit: log
 
     script:
     """
     annotate_graph_svg.py annotate \\
+        --log-file logs/ANNOTATE_GRAPH_SVG.log \\
         --svg ${raw_svg} \\
         --sentinels ${sentinels_csv} \\
         --assembly-info ${info} \\
@@ -38,6 +43,8 @@ process ANNOTATE_GRAPH_SVG {
 
     stub:
     """
+    mkdir -p logs
+    touch logs/ANNOTATE_GRAPH_SVG.log
     touch ${meta.sample_id}.graph.svg
     """
 }

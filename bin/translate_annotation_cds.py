@@ -28,6 +28,7 @@ BLAST biocontainer that runs blastp next carries no Python at all
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -35,7 +36,10 @@ from Bio import SeqIO
 from Bio.Seq import Seq
 
 from annotation_gff import parse_annotation_gff
+from src import logs
 from validate_barcodes import extract_cds_seq
+
+LOG = logging.getLogger(__name__)
 
 
 def translate_feature(sequences: dict, feature: dict, table: int) -> str:
@@ -58,10 +62,14 @@ def run(
     summary = json.loads(annotation_summary.read_text())
     table = summary.get("genetic_code_cds")
     if table is None:
+        LOG.info(
+            "No proteins written: %s has no genetic code (annotation status: "
+            "%s)", annotation_summary, summary.get("status"))
         return
 
     features = parse_annotation_gff(merged_gff)
     if not features:
+        LOG.info("No proteins written: %s has no CDS features", merged_gff)
         return
 
     sequences = {
@@ -71,6 +79,9 @@ def run(
     for feature in features:
         protein = translate_feature(sequences, feature, table)
         if not protein:
+            LOG.warning(
+                "CDS %s (%s) is too short to translate: it will have no "
+                "score", feature["id"], feature["gene"])
             continue
         by_gene.setdefault(feature["gene"], []).append(
             (feature["id"], protein))
@@ -81,6 +92,10 @@ def run(
             lines.append(f">{feature_id}")
             lines.append(protein)
         (out_dir / f"{gene}.faa").write_text("\n".join(lines) + "\n")
+    LOG.info(
+        "Translated %d of %d CDS features for %d genes with table %s",
+        sum(len(records) for records in by_gene.values()), len(features),
+        len(by_gene), table)
 
 
 def main() -> int:
@@ -89,12 +104,18 @@ def main() -> int:
     p.add_argument("--target-fasta", type=Path, required=True)
     p.add_argument("--annotation-summary", type=Path, required=True)
     p.add_argument("--out-dir", type=Path, required=True)
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure(
+        "translate_annotation_cds", args.sample_id, args.log_file)
+    LOG.info("Started: %s", logs.fields(
+        merged_gff=args.merged_gff, target_fasta=args.target_fasta))
 
     run(
         args.merged_gff, args.target_fasta, args.annotation_summary,
         args.out_dir,
     )
+    LOG.info("Finished")
     return 0
 
 

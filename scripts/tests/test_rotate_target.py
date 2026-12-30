@@ -20,6 +20,7 @@ MODULE_PATH = (
     Path(__file__).resolve().parents[2] / "bin" / "rotate_target.py"
 )
 _spec = importlib.util.spec_from_file_location("rotate_target", MODULE_PATH)
+sys.path.insert(0, str(MODULE_PATH.parent))
 rt = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rt)
 

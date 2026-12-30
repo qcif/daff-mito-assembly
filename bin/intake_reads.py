@@ -15,10 +15,15 @@ import argparse
 import gzip
 import hashlib
 import json
+import logging
 import shutil
 import sys
 import zlib
 from pathlib import Path
+
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 SCHEMA = 'wf5/intake/v2'
 STATUS_VALID = 'valid'
@@ -153,6 +158,10 @@ def scan_records(lines, state: dict, tracker, name: str):
 def check_file(path: Path, tracker: DuplicateTracker) -> dict:
     """Validate one input file and return its intake record."""
     compressed = is_gzip(path)
+    size = path.stat().st_size
+    LOG.info(
+        'Checking %s (%s, %s)', path.name, human_bytes(size),
+        'gzip' if compressed else 'uncompressed')
     opener = gzip.open if compressed else open
     state = {'records': 0, 'bytes': 0}
     try:
@@ -163,11 +172,18 @@ def check_file(path: Path, tracker: DuplicateTracker) -> dict:
             ERR_GZIP_STREAM, state['records'] + 1,
             f'invalid compressed data after '
             f'{human_bytes(state["bytes"])} decompressed ({exc})')
+    if error is None:
+        LOG.info('%s: %d reads, no errors', path.name, state['records'])
+    else:
+        LOG.warning(
+            '%s is invalid at record %d (%s): %s. The rest of the file was '
+            'not checked and the sample will not be assembled',
+            path.name, error['record'], error['kind'], error['detail'])
     return {
         'name': path.name,
         'compressed': compressed,
         'records': state['records'],
-        'bytes': path.stat().st_size,
+        'bytes': size,
         'error': error,
     }
 
@@ -190,16 +206,27 @@ def parse_args(argv=None):
     parser.add_argument('--reads', nargs='+', required=True, type=Path)
     parser.add_argument('--out-reads', required=True, type=Path)
     parser.add_argument('--out-status', required=True, type=Path)
+    logs.add_arguments(parser)
     return parser.parse_args(argv)
 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    logs.configure('intake_reads', args.sample_id, args.log_file)
+    LOG.info('Started: %d input file(s)', len(args.reads))
     tracker = DuplicateTracker()
     files = [check_file(path, tracker) for path in args.reads]
     structural_ok = all(f['error'] is None for f in files)
     conflicts = tracker.conflicts_by_file
     valid = structural_ok and not conflicts
+    LOG.info(
+        'Repeated read IDs: %d identical, %d conflicting',
+        tracker.identical, tracker.conflicting)
+    for name, entry in conflicts.items():
+        LOG.warning(
+            '%s has %d read(s) whose ID was already seen with a different '
+            'sequence (for example %s). The sample will not be assembled',
+            name, entry['count'], entry['example'])
     status = {
         '$schema': SCHEMA,
         'status': STATUS_VALID if valid else STATUS_INVALID,
@@ -213,8 +240,12 @@ def main(argv=None) -> int:
             status['conflicts'] = [
                 {'name': name, **entry} for name, entry in conflicts.items()]
     if valid:
+        LOG.info('Writing the combined reads to %s', args.out_reads)
         write_reads(args.reads, args.out_reads)
     args.out_status.write_text(json.dumps(status, indent=2) + '\n')
+    LOG.info('Finished: %s', logs.fields(
+        status=status['status'], total_records=status['total_records'],
+        dedup_required=status.get('dedup_required', False)))
     return 0
 
 
