@@ -2349,9 +2349,12 @@ class TestGeneticCodeNames(unittest.TestCase):
         metadata["annotation"]["genetic_code_annotate"] = 5
         metadata["annotation"]["genetic_code_cds"] = 11
         html = _render(metadata)
-        self.assertIn("Invertebrate mitochondrial", html)
-        self.assertIn("Bacterial, archaeal and plant plastid", html)
-        self.assertNotIn(">5<", html)
+        self.assertIn(
+            '<span title="NCBI translation table 5">'
+            'Invertebrate mitochondrial</span>', html)
+        self.assertIn(
+            '<span title="NCBI translation table 11">'
+            'Bacterial, archaeal and plant plastid</span>', html)
 
     def test_applied_in_barcodes_tab(self):
         metadata = base_metadata("ok")
@@ -2902,3 +2905,28 @@ class TestBarcodeFrameMarker(unittest.TestCase):
         for locus in ({"frame_ok": "true"}, {}):
             self.assertNotIn(
                 report_mod.BARCODE_FRAME_EXPLANATION, self._html(**locus))
+
+    def test_marker_uses_bootstrap_tooltip(self):
+        self.assertIn(
+            'data-bs-toggle="tooltip" '
+            f'title="{report_mod.BARCODE_FRAME_EXPLANATION}"',
+            self._html(frame_ok="false"))
+
+
+class TestBarcodeGeneticCodeBadge(unittest.TestCase):
+    def _html(self, table_id):
+        metadata = base_metadata("ok")
+        metadata["barcodes"]["loci"][0]["genetic_code"] = table_id
+        return _render(metadata)
+
+    def test_badge_shows_id_with_name_in_tooltip(self):
+        self.assertIn(
+            '<span class="badge bg-secondary text-white" '
+            'data-bs-toggle="tooltip" title="Invertebrate mitochondrial '
+            '(NCBI translation table 5)">5</span>',
+            self._html("5"))
+
+    def test_no_badge_without_a_table_id(self):
+        for table_id in (None, ""):
+            self.assertNotIn(
+                "(NCBI translation table", self._html(table_id))

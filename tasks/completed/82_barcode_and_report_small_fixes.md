@@ -181,6 +181,14 @@ sequence.
 - **Bare-params lint:** no change needed. The new param is read in a `def`,
   which the lint does not check.
 
+### Follow-up requests after review
+
+- Badges with a tooltip (`frame`, `partial` and the gene cross-check badges)
+  now use the Bootstrap tooltip, set in the shared `render_badge` macro.
+- The Barcodes tab shows the genetic code as a badge with the NCBI table
+  number, and the full name in its tooltip. The Validation tab still shows
+  the name.
+
 ### Fixture barcodes carrying the frame flag
 
 16 of 18 recovered barcodes:
@@ -197,7 +205,7 @@ length divisible by 3. Follow-up added to tasks/todo.md.
 
 ### Testing
 
-- 1,140 unit tests pass at 100 % branch coverage; flake8 clean.
+- 1,143 unit tests pass at 100 % branch coverage; flake8 clean.
 - Stub run passes, and so does the run with an injected `FILTLONG` failure,
   whose `error` row shows the log link.
 - Integration: 84 tasks, none failed. 162 assertions pass. The four schema

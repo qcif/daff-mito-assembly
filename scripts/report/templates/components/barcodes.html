@@ -1,6 +1,6 @@
 {% from "macros/sequence-display.html" import render_view_sequence_button, render_download_sequence_button %}
 {% from "macros/badge.html" import render_badge %}
-{% from "macros/genetic-code.html" import render_genetic_code %}
+{% from "macros/genetic-code.html" import render_genetic_code_badge %}
 
 {% if terminal %}
 <div class="alert alert-secondary">
@@ -55,7 +55,7 @@
           {% endif %}
         </td>
         <td>{{ (locus.identity | float * 100) | round(1) if locus.identity else '-' }}%</td>
-        <td>{{ render_genetic_code(locus.genetic_code) }}</td>
+        <td>{{ render_genetic_code_badge(locus.genetic_code) }}</td>
         <td>
           {% if locus.sequence %}
           <div class="d-flex align-items-center" style="gap: 0.5rem;">
