@@ -5,7 +5,7 @@ stage after `ROTATE_TARGET`, a new custom-logic component (C14,
 `bin/target_depth.py`), a COLLATE input, a report chart, and updates
 specs §1, §2 and §6a.2.
 
-**Status:** not started. **Preconditions:** task
+**Status:** complete (2026-12-31). **Preconditions:** task
 80_optional_diagnostic_joins.md (this output joins COLLATE as an
 optional diagnostic) and preferably task
 81_plant_pt_conventional_frame.md (so the track is drawn in the final
@@ -233,4 +233,59 @@ per-fixture values.
 
 ## Outcomes
 
-_(fill in on completion)_
+Completed 2026-12-31. `TARGET_DEPTH` runs after `ROTATE_TARGET` and
+only `COLLATE` reads it. PAF was adequate, so no samtools or mosdepth.
+
+**Fixture figures** (gate estimate is after subsampling)
+
+| Fixture | mapped median | Flye mean | gate estimate | gate / mapped |
+|---|---|---|---|---|
+| `INT-ANIMAL-01` | 61x | 67x | 77.16x | 1.27 |
+| `INT-PLANT-01-pt` | 140x | 153x | 254.13x | 1.82 |
+| `INT-PLANT-01-mt` | 5x | 5.8x | 28.48x | 5.70 |
+
+The plant ratios are high because those targets still count whole reads
+(tasks/todo.md, "Plant floors on an aligned basis").
+
+**Choices the brief left open**
+
+- **A rebuilt plastome counts as circular.** It is named `path1` and has
+  no entry in `bin_metadata.json`'s contig list, so C14 uses
+  `substitution_applied`.
+- **Overhang is 10 kb.** On the animal fixture the last 500 bp read 58x
+  with no overhang, 75x with 3 kb, 84x with 10 kb and no more with 20 kb.
+- **Each read base is counted once.** A read longer than the overhang can
+  give two primary alignments that share read bases, which would inflate
+  the start of the contig. The shorter one is clipped.
+- **`gate_estimate_ratio` is computed in C14**, so the process also takes
+  `coverage.json`.
+- **Low-depth threshold is 10x**, provisional.
+- **Flye chart.** The mapped median is a diamond on the contig's row. A
+  rebuilt plastome gets its own row, since Flye never reported it.
+
+**What the tracks show**
+
+- Plastid IR copies sit level at about 120-150x. On an assembly made
+  before task 81 fixed the region junctions they were lopsided (51x
+  against 214x at the ends), so the track does expose a wrong junction.
+- `INT-PLANT-01-mt` `contig_5` has 10.4 kb with no counted reads. That
+  sequence is a rough second copy (about 84 % identical) of parts of
+  `contig_3`, built from about one read. The other reads fit `contig_3`
+  better.
+- The five narrow 100-360x peaks on the `plant_mt` contigs all match the
+  same plant's plastome (90-99 % identity). The caption says so.
+
+**Verification**
+
+- 1,243 unit tests pass, `bin/` at 100 % branch coverage; flake8 clean.
+- Plain stub run and all four failure-injection cases pass. The
+  diagnostic case now also fails `TARGET_DEPTH`.
+- Full integration run on Nextflow 25.04.0; all assertions pass. The run
+  was interrupted after assembly and finished with `-resume`.
+- Reports for all three targets checked by eye.
+
+**Noticed, not changed**
+
+- "Analysis completed" is in the container's time zone (UTC) and
+  "Analysis started" in the launcher's, so wall time can read 00:00:00.
+  Added to tasks/todo.md.

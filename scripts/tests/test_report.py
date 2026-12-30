@@ -2632,6 +2632,7 @@ class TestReadDepth(unittest.TestCase):
     def test_plant_mt_caption_explains_repeats(self):
         _, page = self._render(self._metadata(assembly_target="plant_mt"))
         self.assertIn("Large repeats are normal", page)
+        self.assertIn("chloroplast-derived", page)
 
     def test_nothing_to_draw(self):
         metadata = base_metadata("ok")

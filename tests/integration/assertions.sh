@@ -734,7 +734,7 @@ DEPTH_RATIO_MIN=0.5
 DEPTH_RATIO_MAX=2
 DEPTH_END_BP=500
 DEPTH_END_MIN_FRACTION=0.5
-for sample in "${ASSEMBLING_SAMPLES[@]}"; do
+for sample in "${SAMPLES[@]}"; do
     metadata="$OUTDIR/$sample/metadata.json"
     depth_json="$OUTDIR/$sample/diagnostics/depth.json"
     if [[ ! -s "$depth_json" ]]; then
