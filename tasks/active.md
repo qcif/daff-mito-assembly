@@ -1,1 +1,2 @@
 - 88_script_logging branch:task-88-script-logging worktree:.claude/worktrees/task-88-script-logging
+- 83_target_depth_track branch:task-83-target-depth worktree:.claude/worktrees/task-83-target-depth
