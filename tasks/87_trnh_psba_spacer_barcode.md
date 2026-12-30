@@ -168,4 +168,56 @@ original publications before use.
 
 ## Outcomes
 
-_(fill in on completion)_
+**Method.** Option C, in part. The spacer is extracted by primers
+(`bin/insilico_pcr.py`), then checked against the `psbA` gene in `cds.gff`
+(`gene_overlap`). The `trnH-GUG` side is checked in the integration test
+only: barrnap runs after `EXTRACT_BARCODES`, so a runtime check would add a
+dependency between them. A custom script was used because `seqkit amplicon`
+returns only the longest match and ignores circular contigs.
+
+**Open question 1: limits.** Both primers were run against all 15,233
+RefSeq plastid genomes in the `v2026.11` BLAST DB (algae and parasites
+included). Products of 100–2000 nt:
+
+| Mismatch limit | One sequence | Conflicting products | None |
+|---|---|---|---|
+| 3 | 13,689 | 75 | 1,469 |
+| 4 | 13,766 | 76 | 1,391 |
+| **5** | **14,199** | **78** | **956** |
+| 6 | 14,167 | 122 | 944 |
+
+"One sequence" includes 344 genomes at limit 5 with two identical
+inverted-repeat copies, mostly ferns among those inspected. Limit 5 is
+needed for Brassicaceae: *Arabidopsis thaliana* and *Brassica napus* have
+exactly 5 mismatches to `trnHf_05`.
+
+**Open question 2: other loci.** Not decided. The schema can already hold
+12S, 16S and `trnL` as `primers` entries.
+
+**Primer citations.** Both sequences and attributions (`trnHf_05`, Tate &
+Simpson 2003; `psbA3_f`, Sang et al. 1997) match a published primer table
+(PMC7250904, Table 1), seen through search results. The two original papers
+could not be opened, so the sequences are **not** confirmed against them.
+The brief called the second primer `psbA3f`.
+
+**Taxodactyl.** Extra FASTA header text is safe: `p0_validation.py` matches
+on the record ID. But its `scripts/config/loci.json` lists neither `psbA`
+nor `trnH`, which was already true of the CDS barcode (principle 9). Added
+to todo.md.
+
+**Additions to the brief**
+
+- A fourth reason, `primers_not_paired`: both primers bind but no two sites
+  face each other on one contig (a fragmented assembly).
+- Identical products are all shipped, matching how CDS barcodes treat
+  inverted-repeat copies. Only differing products are `multiple_products`.
+- The panel is also validated in `VALIDATE_SAMPLESHEET`. Per-sample errors
+  are ignored by design, so a bad panel caught only in `EXTRACT_BARCODES`
+  would have dropped every sample's barcodes instead of stopping the run.
+- `EXTRACT_BARCODES` now takes `bin_metadata.json`, to know which contigs
+  are circular.
+- CONSTITUTION principle 9 was reworded for schema v2.
+
+**Consequence to know about.** A plant whose primer sites have diverged
+reports `psbA` as `not_found`, so its recovery reads `partial` even when
+the assembly is complete.
