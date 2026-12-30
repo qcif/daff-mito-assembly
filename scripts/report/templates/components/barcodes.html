@@ -38,6 +38,9 @@
           {% if locus.is_partial %}
           {{ render_badge('partial', 'warning', locus.partial_explanation) }}
           {% endif %}
+          {% if locus.frame_explanation %}
+          {{ render_badge('frame', 'info', locus.frame_explanation) }}
+          {% endif %}
         </td>
         <td><code>{{ locus.seqid }}</code></td>
         <td>{{ locus.start }}</td>

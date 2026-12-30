@@ -201,6 +201,42 @@ class TestClassifyRecovery(unittest.TestCase):
             recover(status="low_coverage")["completeness"], "complete")
 
 
+class TestSizeFindings(unittest.TestCase):
+    """An over-long target is a finding beside completeness, never a
+    reason for `partial`."""
+
+    def test_over_long(self):
+        r = recover(length=20001)
+        self.assertEqual(r["size_findings"], ["target_long"])
+        self.assertTrue(r["max_size_tested"])
+        self.assertEqual(r["completeness"], "complete")
+        self.assertEqual(r["reasons"], [])
+        self.assertEqual(
+            collate.apply_recovery_reason("ok", "clean recovery", r),
+            "clean recovery")
+
+    def test_within_bounds(self):
+        for length in (5340, 16000, 20000):
+            r = recover(length=length)
+            self.assertEqual(r["size_findings"], [], msg=length)
+            self.assertTrue(r["max_size_tested"], msg=length)
+
+    def test_no_maximum_is_recorded_as_not_tested(self):
+        r = recover(length=2000000, max_bp=None)
+        self.assertEqual(r["size_findings"], [])
+        self.assertFalse(r["max_size_tested"])
+
+    def test_absent_target_is_not_tested(self):
+        r = recover(length=None)
+        self.assertEqual(r["size_findings"], [])
+        self.assertFalse(r["max_size_tested"])
+
+    def test_found_even_when_completeness_is_unknown(self):
+        r = recover(length=33905, panel=[])
+        self.assertEqual(r["completeness"], "unknown")
+        self.assertEqual(r["size_findings"], ["target_long"])
+
+
 class TestRecoveryReason(unittest.TestCase):
     BASE = "clean recovery"
     LOW = "assembled under the coverage warn floor"
@@ -308,6 +344,7 @@ class TestSchemaRecovery(unittest.TestCase):
         self._validate(recover(length=5340))
         self._validate(recover(length=None))
         self._validate(recover(max_bp=None))
+        self._validate(recover(length=33905))
 
     def test_unknown_reason_value_rejected(self):
         import jsonschema

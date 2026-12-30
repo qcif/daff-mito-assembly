@@ -15,7 +15,9 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 from .config import REPORT_SUBTITLE_HTML
-from .report import get_static_file_contents
+from .report import (
+    expected_range_text, get_static_file_contents, tandem_line,
+)
 
 # Five-value vocabulary of CONSTITUTION.md principle 7, plus `error`
 # (spec §6a.4) — the value run_report.py derives itself for a
@@ -47,6 +49,18 @@ STATUS_SEVERITY = {
     "error": "danger",
     "invalid_input": "danger",
 }
+
+# Pill severity per tandem-duplicate status worth showing in the table.
+TANDEM_PILLS = {
+    "collapsed": "info",
+    "unresolved": "warning",
+}
+
+# Where conf/base.config copies a failed task's logs, relative to the
+# run report. The failed process is not known here, so the report
+# links the folder and names the file pattern.
+ERRORS_DIR = "errors/"
+ERROR_LOG_PATTERN = ERRORS_DIR + "<PROCESS>/{sample_id}.err"
 
 
 def render(
@@ -106,6 +120,35 @@ def _is_partial(row: dict) -> bool:
     return (row.get('recovery') or {}).get('completeness') == 'partial'
 
 
+def _long_title(row: dict) -> str:
+    """Tooltip for the `long` pill, or '' when the target is not
+    over-long."""
+    recovery = row.get('recovery') or {}
+    if 'target_long' not in (recovery.get('size_findings') or []):
+        return ''
+    return (
+        f"The organelle target is {recovery['target_length_bp']:,} bp, "
+        f'longer than the expected {expected_range_text(recovery)}.')
+
+
+def _tandem_pills(row: dict) -> list:
+    """One pill per tandem status found on the sample's target contigs,
+    with the per-sample report's own message as its tooltip."""
+    contigs = (row.get('rotation') or {}).get('contigs') or []
+    pills = []
+    for status, severity in TANDEM_PILLS.items():
+        texts = [
+            tandem_line(c)['text'] for c in contigs
+            if (c.get('tandem') or {}).get('status') == status
+        ]
+        if texts:
+            pills.append({
+                'label': status, 'severity': severity,
+                'title': ' '.join(texts),
+            })
+    return pills
+
+
 def _sample_view(row: dict) -> dict:
     status = row.get('sample_status')
     top_hit = row.get('top_blast_hit') or {}
@@ -131,5 +174,10 @@ def _sample_view(row: dict) -> dict:
             ) if loci_total else '-'
         ),
         'is_partial': _is_partial(row),
+        'long_title': _long_title(row),
+        'tandem_pills': _tandem_pills(row),
+        'errors_dir': ERRORS_DIR if status == 'error' else None,
+        'error_log_pattern': ERROR_LOG_PATTERN.format(
+            sample_id=row.get('sample_id')),
         'report_link': f"{row.get('sample_id')}/report.html",
     }

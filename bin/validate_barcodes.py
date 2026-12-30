@@ -47,6 +47,12 @@ verdict and chosen genetic-code table use the CIGAR. A candidate with
 no usable CIGAR (e.g. a hand-built GFF without ``##PAF`` context)
 falls back to whole-sequence translation.
 
+An emitted barcode whose length is not a whole number of codons is
+flagged (``frame_ok`` / ``frame_warning`` in ``validation.tsv``,
+``frame_ok`` in ``coords.gff``) because it likely carries an
+uncorrected indel. The flag never changes status, coordinates or
+sequence.
+
 Always exits 0 (CONSTITUTION rule 8) — a sample with no recoverable
 barcode is a ``not_found`` result per locus, not a pipeline error.
 """
@@ -80,6 +86,11 @@ REASON_INVALID_LENGTH = 'invalid_length'
 REASON_IDENTITY_BELOW_FLOOR = 'identity_below_floor'
 REASON_INTERNAL_STOP = 'internal_stop_codon'
 
+# frame_warning value for an emitted barcode that is not a whole number
+# of codons. A warning only: it never changes the locus's status.
+FRAME_WARNING_LENGTH = 'length_not_multiple_of_3'
+CODON_NT = 3
+
 STATUS_PASS = 'pass'
 STATUS_PARTIAL = 'partial'
 STATUS_FAIL = 'fail'
@@ -97,6 +108,7 @@ TSV_COLUMNS = [
     'gene', 'status', 'reason', 'seqid', 'start', 'end', 'strand',
     'identity', 'genetic_code', 'length_nt',
     'source_start', 'source_end', 'source_length_nt', 'n_internal_stops',
+    'frame_ok', 'frame_warning',
 ]
 
 
@@ -451,10 +463,16 @@ def validate_orf(
     }
 
 
+def frame_flag(length_nt: int) -> str:
+    """'true' when an emitted barcode is a whole number of codons, else
+    'false' (the assembly likely carries an uncorrected indel)."""
+    return 'true' if length_nt % CODON_NT == 0 else 'false'
+
+
 def tsv_row(
     gene, status, reason='', feature=None, table=None, length_nt='',
     start=None, end=None, source_start='', source_end='',
-    source_length_nt='', n_internal_stops='',
+    source_length_nt='', n_internal_stops='', frame_ok='',
 ):
     row = {col: '' for col in TSV_COLUMNS}
     row['gene'] = gene
@@ -467,6 +485,9 @@ def tsv_row(
     row['source_length_nt'] = source_length_nt
     row['n_internal_stops'] = (
         n_internal_stops if n_internal_stops is not None else '')
+    row['frame_ok'] = frame_ok
+    row['frame_warning'] = (
+        FRAME_WARNING_LENGTH if frame_ok == 'false' else '')
     if feature is not None:
         row['seqid'] = feature['seqid']
         row['strand'] = feature['strand']
@@ -483,7 +504,8 @@ def build_partial_coords_line(feature: dict, start: int, end: int) -> str:
     (CONSTITUTION rule 18)."""
     attrs = (
         f"Parent={feature['mrna_id']};partial=true;"
-        f"trim_reason={REASON_INTERNAL_STOP}"
+        f"trim_reason={REASON_INTERNAL_STOP};"
+        f"frame_ok={frame_flag(end - start + 1)}"
     )
     return (
         f"{feature['seqid']}\tvalidate_barcodes\tCDS\t{start}\t{end}\t"
@@ -532,18 +554,21 @@ def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
                 continue
 
             if status == STATUS_PASS:
+                frame_ok = frame_flag(len(seq))
                 barcode_id = (
                     f"{locus}_{feature['seqid']}_"
                     f"{feature['start']}_{feature['end']}"
                 )
                 fasta_lines.append(f'>{barcode_id}')
                 fasta_lines.append(str(seq))
-                coords_lines.extend(feature['cds_lines'])
+                coords_lines.extend(
+                    f'{line};frame_ok={frame_ok}'
+                    for line in feature['cds_lines'])
                 tsv_rows.append(tsv_row(
                     locus, 'pass', feature=feature, table=result['table'],
                     length_nt=len(seq), source_start=feature['start'],
                     source_end=feature['end'], source_length_nt=len(seq),
-                    n_internal_stops=0))
+                    n_internal_stops=0, frame_ok=frame_ok))
                 continue
 
             # status == STATUS_PARTIAL
@@ -566,7 +591,8 @@ def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
                 length_nt=len(emitted_seq), start=g_start, end=g_end,
                 source_start=feature['start'], source_end=feature['end'],
                 source_length_nt=len(seq),
-                n_internal_stops=result['n_internal_stops']))
+                n_internal_stops=result['n_internal_stops'],
+                frame_ok=frame_flag(len(emitted_seq))))
 
     out_fasta.write_text(
         '\n'.join(fasta_lines) + ('\n' if fasta_lines else ''))

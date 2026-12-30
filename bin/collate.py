@@ -77,6 +77,10 @@ RECOVERY_UNKNOWN = "unknown"
 REASON_TARGET_SHORT = "target_short"
 REASON_LOCI_NOT_FOUND = "loci_not_found"
 LOCUS_NOT_FOUND = "not_found"
+# Size finding, separate from completeness: the target is longer than
+# expected, so nothing is missing but it may be a chimera, a
+# duplicate or a real expansion.
+SIZE_TARGET_LONG = "target_long"
 CLEAN_RECOVERY_REASON = "clean recovery"
 
 # Plain-words description of each intake error kind, completed with the
@@ -298,10 +302,17 @@ def classify_recovery(
     Returns None for statuses that already say what happened. Fails
     closed to "unknown" when an input needed for the verdict is
     missing (rule 18) rather than defaulting to "complete".
+
+    `size_findings` is independent of that verdict.
+    `max_size_tested` is false when the target has no configured
+    maximum or its length is unreadable, so an empty list is never
+    mistaken for a passed check.
     """
     if sample_status not in (STATUS_OK, STATUS_LOW_COVERAGE):
         return None
 
+    max_size_tested = (
+        target_length_bp is not None and expected_max_bp is not None)
     recovery = {
         "completeness": RECOVERY_UNKNOWN,
         "reasons": [],
@@ -311,6 +322,11 @@ def classify_recovery(
         "min_fraction": min_fraction,
         "loci_not_found": [],
         "unknown_reason": None,
+        "max_size_tested": max_size_tested,
+        "size_findings": (
+            [SIZE_TARGET_LONG]
+            if max_size_tested and target_length_bp > expected_max_bp
+            else []),
     }
 
     by_locus = {}

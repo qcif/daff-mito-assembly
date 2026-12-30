@@ -732,6 +732,78 @@ class TestCigarAwareTranslation(BaseCase):
         self.assertEqual(emitted, genome_seq)
 
 
+class TestFrameFlag(BaseCase):
+    """An emitted barcode that is not a whole number of codons is
+    flagged without changing its status, coordinates or sequence."""
+
+    SEQID = "contig_1"
+
+    def _run_one(self, seq, cigar=None, identity=0.9, **kwargs):
+        lines = feature_lines(
+            "MP000001", self.SEQID, 1, len(seq), "+", "ACC1_COX1",
+            identity)
+        if cigar:
+            lines = [paf_comment("ACC1_COX1", cigar)] + lines
+        fasta, coords, tsv = self._run(
+            lines, {self.SEQID: seq}, ["COX1"], "animal_mt", [1],
+            **kwargs)
+        return (
+            fasta.read_text().splitlines(),
+            [ln.split("\t") for ln in coords.read_text().splitlines()],
+            self._tsv_rows(tsv)[0],
+            lines[-1],
+        )
+
+    def test_pass_whole_codons(self):
+        seq = clean_cds(20)
+        _fasta, coords, row, source = self._run_one(seq)
+        self.assertEqual(row["frame_ok"], "true")
+        self.assertEqual(row["frame_warning"], "")
+        self.assertEqual("\t".join(coords[0]), source + ";frame_ok=true")
+
+    def test_pass_broken_frame(self):
+        seq = clean_cds(5) + "TA" + clean_cds(5)
+        fasta, coords, row, source = self._run_one(seq, cigar="5M2G5M")
+        self.assertEqual(row["status"], "pass")
+        self.assertEqual(row["reason"], "")
+        self.assertEqual(row["frame_ok"], "false")
+        self.assertEqual(row["frame_warning"], vb.FRAME_WARNING_LENGTH)
+        # Only the attribute is added: coordinates and sequence stand.
+        self.assertEqual("\t".join(coords[0]), source + ";frame_ok=false")
+        self.assertEqual((row["start"], row["end"]), ("1", str(len(seq))))
+        self.assertEqual(fasta, [f">COX1_contig_1_1_{len(seq)}", seq])
+
+    def test_partial_whole_codons(self):
+        seq = clean_cds(40) + "TAA" + CLEAN_CODON * 3
+        fasta, coords, row, source = self._run_one(seq, partial_min_nt=100)
+        self.assertEqual(row["status"], "partial")
+        self.assertEqual(row["frame_ok"], "true")
+        self.assertEqual(row["frame_warning"], "")
+        # The source row stays verbatim; the derived row has the flag.
+        self.assertEqual("\t".join(coords[0]), source)
+        self.assertTrue(coords[1][8].endswith(";frame_ok=true"))
+        self.assertEqual(fasta[1], clean_cds(40))
+
+    def test_partial_broken_frame(self):
+        body = clean_cds(20) + "G" + CLEAN_CODON * 20
+        seq = body + "TAA" + CLEAN_CODON * 3
+        fasta, coords, row, _source = self._run_one(
+            seq, cigar="20M1G24M", partial_min_nt=100)
+        self.assertEqual(row["status"], "partial")
+        self.assertEqual(row["reason"], vb.REASON_INTERNAL_STOP)
+        self.assertEqual(row["frame_ok"], "false")
+        self.assertEqual(row["frame_warning"], vb.FRAME_WARNING_LENGTH)
+        self.assertTrue(coords[1][8].endswith(";frame_ok=false"))
+        self.assertEqual(fasta[1], body)
+        self.assertEqual((row["start"], row["end"]), ("1", str(len(body))))
+
+    def test_unshipped_locus_has_no_flag(self):
+        _fasta, _coords, row, _source = self._run_one(
+            clean_cds(20), identity=0.3)
+        self.assertEqual(row["status"], "fail")
+        self.assertEqual((row["frame_ok"], row["frame_warning"]), ("", ""))
+
+
 class TestPartialRecovery(BaseCase):
     """Task 51 — a locus that fails only on a short, isolated internal
     stop is trimmed to its longest stop-free stretch and shipped as a
