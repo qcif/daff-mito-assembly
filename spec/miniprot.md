@@ -183,7 +183,8 @@ re-align externally.
   we're aligning to the CDS, not annotating every exon-intron boundary.
 - **Does not consume nucleotide references.** rRNA (12S, 16S) and tRNA
   (trnL) barcodes cannot be extracted with miniprot; those need a
-  BLAST/nhmmer-based path if we later expand the panel beyond
+  nucleotide path, such as the primer search used for the `trnH-psbA`
+  spacer (plan §2.3), if we later expand the panel beyond
   protein-coding loci ([tasks/3_refdata.md §2.3](../tasks/completed/3_refdata.md)
   notes this exclusion).
 - **No profile/HMM support yet.** The paper flags HMMER-profile queries

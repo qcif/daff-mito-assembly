@@ -226,7 +226,8 @@ workflow {
 
     // Stage 0: validate CSV holistically; emit normalised JSON array.
     // A non-zero exit here aborts the run before any per-sample work starts.
-    VALIDATE_SAMPLESHEET(ch_samplesheet, params.data_dir as boolean)
+    VALIDATE_SAMPLESHEET(
+        ch_samplesheet, params.data_dir as boolean, ch_locus_panel)
 
     // Resolve every reads entry on the launcher into a Path: relative
     // entries against --data_dir, URIs as-is. Missing files fail the whole
@@ -403,8 +404,11 @@ workflow {
         .map { meta, target_fasta, blast_tsv -> [ meta, target_fasta ] }
         .join(ch_cds_single.mix(SELECT_GENETIC_CODE.out.selected), by: 0)
 
-    // Stage 13: barcode subset of stage 12's CDS features + ORF validation
-    EXTRACT_BARCODES(ch_cds, ch_locus_panel, ch_gene_sets)
+    // Stage 13: barcode subset of stage 12's CDS features + ORF validation,
+    // and primer-defined barcodes cut from the target contigs.
+    EXTRACT_BARCODES(
+        ch_cds.join(BIN_TARGET.out.metadata, by: 0),
+        ch_locus_panel, ch_gene_sets)
 
     // Stage 13a / 14: annotate (merge cds.gff + MITOS2 non-CDS) + visualise
     ch_barrnap_in = ch_cds

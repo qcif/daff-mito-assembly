@@ -53,8 +53,17 @@ flagged (``frame_ok`` / ``frame_warning`` in ``validation.tsv``,
 uncorrected indel. The flag never changes status, coordinates or
 sequence.
 
-Always exits 0 (CONSTITUTION rule 8) — a sample with no recoverable
-barcode is a ``not_found`` result per locus, not a pipeline error.
+**Primer-defined loci.** A non-coding barcode (e.g. the ``trnH-psbA``
+spacer) is declared in the panel with a primer pair and extracted by
+in-silico PCR (``insilico_pcr.py``) instead of from ``cds.gff``. It keeps
+its gene's name, and ``region`` / ``method`` say what the sequence is.
+The CDS checks above do not apply and read ``not_applicable``; the primer
+positions and mismatches are the audit trail. If extraction fails the
+locus is reported as not recovered, never replaced by the gene's CDS.
+
+Exits 0 whatever was recovered (CONSTITUTION rule 8) — a sample with no
+recoverable barcode is a ``not_found`` result per locus, not a pipeline
+error. A malformed locus panel is an error.
 """
 
 import argparse
@@ -72,6 +81,13 @@ from annotation_gff import (
 )
 from Bio import SeqIO
 from Bio.Seq import Seq
+from insilico_pcr import (
+    REASON_NOT_PAIRED,
+    REASON_SITE_NOT_FOUND,
+    amplify,
+)
+from locus_panel import METHOD_PRIMERS, load_panel
+from rotate_target import is_circular
 
 # miniprot(1) manpage cg:Z op vocabulary. M/D advance the genome in
 # whole codons (frame-safe); F/G/N/U/V advance it by an amount that
@@ -104,11 +120,28 @@ STATUS_NOT_FOUND = 'not_found'
 # §3.4, rule 18).
 TAXODACTYL_MIN_PARTIAL_NT = 20
 
+# Value of a column that has no meaning for a locus's extraction method.
+NOT_APPLICABLE = 'not_applicable'
+
+# bin_metadata.json target_source for a whole plastome built by C4. It is
+# circular although none of its source contigs need be.
+TARGET_SOURCE_C4_PATH1 = 'c4_plastid_path1'
+
+PRIMER_COLUMNS = [
+    'gene_overlap',
+    'forward_primer', 'forward_start', 'forward_end', 'forward_mismatches',
+    'reverse_primer', 'reverse_start', 'reverse_end', 'reverse_mismatches',
+]
+CDS_ONLY_COLUMNS = [
+    'identity', 'genetic_code', 'source_start', 'source_end',
+    'source_length_nt', 'n_internal_stops', 'frame_ok', 'frame_warning',
+]
+
 TSV_COLUMNS = [
     'gene', 'status', 'reason', 'seqid', 'start', 'end', 'strand',
     'identity', 'genetic_code', 'length_nt',
     'source_start', 'source_end', 'source_length_nt', 'n_internal_stops',
-    'frame_ok', 'frame_warning',
+    'frame_ok', 'frame_warning', 'region', 'method', *PRIMER_COLUMNS,
 ]
 
 
@@ -470,12 +503,15 @@ def frame_flag(length_nt: int) -> str:
 
 
 def tsv_row(
-    gene, status, reason='', feature=None, table=None, length_nt='',
+    locus, status, reason='', feature=None, table=None, length_nt='',
     start=None, end=None, source_start='', source_end='',
     source_length_nt='', n_internal_stops='', frame_ok='',
 ):
     row = {col: '' for col in TSV_COLUMNS}
-    row['gene'] = gene
+    row.update({col: NOT_APPLICABLE for col in PRIMER_COLUMNS})
+    row['gene'] = locus['gene']
+    row['region'] = locus['region']
+    row['method'] = locus['method']
     row['status'] = status
     row['reason'] = reason
     row['genetic_code'] = table if table is not None else ''
@@ -513,11 +549,126 @@ def build_partial_coords_line(feature: dict, start: int, end: int) -> str:
     )
 
 
+def circular_contigs(sequences: dict, bin_metadata: dict) -> set:
+    """IDs of the target contigs whose two ends join."""
+    if bin_metadata.get('target_source') == TARGET_SOURCE_C4_PATH1:
+        return set(sequences)
+    return {
+        contig['contig_id'] for contig in bin_metadata.get('contigs') or []
+        if is_circular(contig)
+    }
+
+
+def overlaps_gene(product: dict, features: list, contig_len: int) -> bool:
+    """Whether a primer product, with its primer sites, overlaps one of
+    the gene's annotated features. The primer sites sit inside the
+    flanking genes, so a real product always does."""
+    sites = (product['forward'], product['reverse'])
+    return any(
+        feature['seqid'] == product['seqid']
+        and start <= feature['end'] + shift
+        and end >= feature['start'] + shift
+        for feature in features
+        for start, end, _mismatches in sites
+        for shift in (0, contig_len)
+    )
+
+
+def primer_tsv_row(
+    locus: dict, status: str, reason, best: dict, product: dict = None,
+    gene_overlap: str = '',
+) -> dict:
+    """validation.tsv row for a primer-defined locus. Without a product,
+    the mismatch columns hold the closest site seen for each primer."""
+    row = {col: '' for col in TSV_COLUMNS}
+    row.update({col: NOT_APPLICABLE for col in CDS_ONLY_COLUMNS})
+    row.update({
+        'gene': locus['gene'], 'status': status, 'reason': reason or '',
+        'region': locus['region'], 'method': locus['method'],
+        'gene_overlap': gene_overlap,
+    })
+    for name in ('forward', 'reverse'):
+        row[f'{name}_primer'] = locus[name]['name']
+        if product is None:
+            fewest = best[name]
+            row[f'{name}_mismatches'] = '' if fewest is None else fewest
+        else:
+            (row[f'{name}_start'], row[f'{name}_end'],
+             row[f'{name}_mismatches']) = product[name]
+    if product is not None:
+        row.update({
+            'seqid': product['seqid'], 'start': product['start'],
+            'end': product['end'], 'strand': product['strand'],
+            'length_nt': product['length'],
+        })
+    return row
+
+
+def primer_coords_lines(locus: dict, product: dict, copy: int) -> list:
+    """GFF rows for a primer product and its two primer sites."""
+    parent = f"{locus['gene']}_product_{copy}"
+    region = locus['region'].replace(' ', '_')
+
+    def line(ftype, start, end, strand, attrs):
+        return (
+            f"{product['seqid']}\tvalidate_barcodes\t{ftype}\t{start}\t"
+            f'{end}\t.\t{strand}\t.\t{attrs}')
+
+    opposite = '-' if product['strand'] == '+' else '+'
+    lines = [line(
+        'PCR_product', product['start'], product['end'], product['strand'],
+        f"ID={parent};gene={locus['gene']};region={region};"
+        f"method={locus['method']};primers_trimmed=true")]
+    for name, strand in (
+        ('forward', product['strand']), ('reverse', opposite),
+    ):
+        start, end, mismatches = product[name]
+        lines.append(line(
+            'primer_binding_site', start, end, strand,
+            f"Parent={parent};Name={locus[name]['name']};"
+            f'mismatches={mismatches}'))
+    return lines
+
+
+def extract_primer_locus(
+    locus: dict, contigs: dict, circular_ids: set, gene_features: list,
+) -> tuple:
+    """``(tsv_rows, fasta_lines, coords_lines)`` for one primer-defined
+    locus."""
+    result = amplify(
+        contigs, circular_ids, locus['forward']['seq'],
+        locus['reverse']['seq'], locus['max_mismatches'],
+        locus['product_length'])
+    reason = result['reason']
+    best = result['best_mismatches']
+    if reason in (REASON_SITE_NOT_FOUND, REASON_NOT_PAIRED):
+        return [primer_tsv_row(locus, STATUS_NOT_FOUND, reason, best)], [], []
+
+    tsv_rows, fasta_lines, coords_lines = [], [], []
+    region = locus['region'].replace(' ', '_')
+    for copy, product in enumerate(result['products'], 1):
+        overlap = overlaps_gene(
+            product, gene_features, len(contigs[product['seqid']]))
+        tsv_rows.append(primer_tsv_row(
+            locus, STATUS_FAIL if reason else STATUS_PASS, reason, best,
+            product, 'true' if overlap else 'false'))
+        if reason:
+            continue
+        fasta_lines.extend([
+            f">{locus['gene']}_{product['seqid']}_{product['start']}_"
+            f"{product['end']} region={region} method={locus['method']}",
+            product['sequence'],
+        ])
+        coords_lines.extend(primer_coords_lines(locus, product, copy))
+    return tsv_rows, fasta_lines, coords_lines
+
+
 def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
         locus_panel: Path, gene_sets_path: Path, tables: list,
         min_identity: float, out_fasta: Path, out_coords: Path, out_tsv: Path,
-        partial_min_nt: int = 0, single_copy: bool = False) -> None:
-    loci = json.loads(locus_panel.read_text())[assembly_target]
+        partial_min_nt: int = 0, single_copy: bool = False,
+        bin_metadata: Path = None) -> None:
+    loci = load_panel(locus_panel)[assembly_target]
 
     sequences = {
         rec.id: rec.seq for rec in SeqIO.parse(target_fasta, 'fasta')
@@ -527,13 +678,24 @@ def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
     alias_index = build_alias_index(gene_set)
     records = parse_gff(cds_gff)
     winners_by_gene = cluster_by_locus(records, alias_index, single_copy)
+    contigs = {seqid: str(seq) for seqid, seq in sequences.items()}
+    circular_ids = circular_contigs(
+        contigs, json.loads(bin_metadata.read_text()) if bin_metadata else {})
 
     tsv_rows = []
     fasta_lines = []
     coords_lines = []
 
     for locus in loci:
-        winners = winners_by_gene.get(canonicalise(locus, alias_index), [])
+        gene = locus['gene']
+        winners = winners_by_gene.get(canonicalise(gene, alias_index), [])
+        if locus['method'] == METHOD_PRIMERS:
+            rows, fasta, coords = extract_primer_locus(
+                locus, contigs, circular_ids, winners)
+            tsv_rows.extend(rows)
+            fasta_lines.extend(fasta)
+            coords_lines.extend(coords)
+            continue
         if not winners:
             tsv_rows.append(
                 tsv_row(locus, 'not_found', reason=REASON_NOT_FOUND))
@@ -556,7 +718,7 @@ def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
             if status == STATUS_PASS:
                 frame_ok = frame_flag(len(seq))
                 barcode_id = (
-                    f"{locus}_{feature['seqid']}_"
+                    f"{gene}_{feature['seqid']}_"
                     f"{feature['start']}_{feature['end']}"
                 )
                 fasta_lines.append(f'>{barcode_id}')
@@ -576,7 +738,7 @@ def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
             g_start, g_end = result['genome_span']
             emitted_seq = seq[seg_start:seg_end]
             barcode_id = (
-                f"{locus}_{feature['seqid']}_{g_start}_{g_end}"
+                f"{gene}_{feature['seqid']}_{g_start}_{g_end}"
             )
             fasta_lines.append(
                 f'>{barcode_id} partial=internal_stop_trimmed '
@@ -641,6 +803,10 @@ def main() -> int:
                         'as a labelled partial when an otherwise-good '
                         'locus fails only on an internal stop; 0 '
                         'disables the rescue (task 51 §3.4)')
+    p.add_argument('--bin-metadata', type=Path, default=None,
+                   help="BIN_TARGET's bin_metadata.json; says which "
+                        'contigs are circular, so a primer-defined locus '
+                        'can be found across the origin')
     p.add_argument('--single-copy', action='store_true',
                    help='Target genome carries one copy of each gene: '
                         'only the best locus per gene is validated')
@@ -656,6 +822,7 @@ def main() -> int:
         args.out_fasta, args.out_coords, args.out_tsv,
         partial_min_nt=args.partial_min_nt,
         single_copy=args.single_copy,
+        bin_metadata=args.bin_metadata,
     )
     return 0
 

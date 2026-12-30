@@ -65,6 +65,7 @@ from xml.sax.saxutils import escape
 from annotation_gff import (
     exon_components, exons_overlap, parse_annotation_gff,
 )
+from locus_panel import gene_names
 
 RING_RADIUS = 200
 FEATURE_RING_WIDTH = 20
@@ -263,10 +264,8 @@ def load_locus_panel(locus_panel_path, assembly_target) -> frozenset:
         panel = json.loads(path.read_text())
     except json.JSONDecodeError:
         return frozenset()
-    genes = panel.get(assembly_target)
-    if not genes:
-        return frozenset()
-    return frozenset(g.upper() for g in genes)
+    return frozenset(
+        gene.upper() for gene in gene_names(panel.get(assembly_target)))
 
 
 # ── locus clustering ─────────────────────────────────────────────────
@@ -308,7 +307,8 @@ def cluster_loci(
     ``is_barcode`` marks a locus whose *primary* gene (never an
     ``alt_genes`` entry -- an arc is labelled for what it was drawn as,
     task 54 §5.4) matches ``panel_genes``. Non-CDS loci are never
-    barcode loci: the panel is protein-coding only."""
+    barcode loci: a non-coding barcode is labelled at the gene it is
+    named after, not at its own region."""
     loci = [{**f, 'alt_genes': [], 'is_barcode': False} for f in other_feats]
 
     by_seqid_strand = {}

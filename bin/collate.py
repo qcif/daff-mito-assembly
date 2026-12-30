@@ -32,6 +32,7 @@ from pathlib import Path
 # with a standalone Nextflow repro that a bin/ subpackage imports
 # cleanly from a sibling script).
 from annotation_gff import build_alias_index, canonicalise
+from locus_panel import gene_names
 from report.report import render as render_report
 from report.utils import DIAGNOSTIC_NOT_APPLICABLE
 
@@ -432,10 +433,10 @@ def kingdom_organelle(assembly_target: str) -> tuple:
 
 
 def panel_loci(locus_panel_path, assembly_target) -> list:
-    """The barcode panel for a target from assets/loci.json, or [] if
-    the file or target entry is absent."""
+    """The barcode panel's gene names for a target from
+    assets/loci.json, or [] if the file or target entry is absent."""
     panel = read_json(locus_panel_path) or {}
-    return list(panel.get(assembly_target) or [])
+    return gene_names(panel.get(assembly_target))
 
 
 def parse_assembly_info(path):

@@ -33,7 +33,9 @@ Acceptance criteria per integration fixture:
   to that row from `validation.tsv` and `coords.gff` alone — the
   invariant the single broad miniprot pass exists to guarantee, and the
   one thing that would silently rot if a future change reintroduced a
-  second alignment or a guessed coordinate.
+  second alignment or a guessed coordinate. Primer-defined barcodes are
+  exempt: the `plant_pt` `psbA` spacer must instead start inside
+  `trnH-GUG`, end inside `psbA`, and contain neither primer.
 - Contamination (P5): target dominant assembly selected; any
   low-coverage secondary contigs recorded in diagnostics; target
   assembly unaffected by trace non-target reads.

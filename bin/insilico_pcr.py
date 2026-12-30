@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""In-silico PCR for primer-defined barcodes (spec §2 stage 13).
+
+Finds where a primer pair would bind on the assembled contigs and returns
+the sequence between the two sites, primers excluded, in the forward
+primer's 5'->3' orientation. Searches both strands, and across the origin
+of circular contigs.
+
+Coordinates are 1-based inclusive on the + strand. A feature that crosses
+the origin of a circular contig has ``end`` greater than the contig length,
+as in GFF3.
+"""
+
+COMPLEMENT = str.maketrans('ACGTN', 'TGCAN')
+
+REASON_SITE_NOT_FOUND = 'primer_site_not_found'
+REASON_NOT_PAIRED = 'primers_not_paired'
+REASON_LENGTH = 'product_length_out_of_range'
+REASON_MULTIPLE = 'multiple_products'
+
+
+def revcomp(seq: str) -> str:
+    return seq.translate(COMPLEMENT)[::-1]
+
+
+def find_sites(template: str, n_starts: int, primer: str, limit: int):
+    """``(sites, best)``: every ``(start, mismatches)`` with at most
+    ``limit`` mismatches among the first ``n_starts`` 0-based positions,
+    and the fewest mismatches seen anywhere (None if there is no
+    position to test). An ambiguous template base is a mismatch."""
+    sites = []
+    best = None
+    size = len(primer)
+    for start in range(min(n_starts, len(template) - size + 1)):
+        # Stop counting once a site can neither qualify nor be the best.
+        ceiling = size if best is None else max(limit, best)
+        mismatches = 0
+        for offset in range(size):
+            if template[start + offset] != primer[offset]:
+                mismatches += 1
+                if mismatches > ceiling:
+                    break
+        else:
+            if best is None or mismatches < best:
+                best = mismatches
+            if mismatches <= limit:
+                sites.append((start, mismatches))
+    return sites, best
+
+
+def _span(start: int, length: int, contig_len: int) -> tuple:
+    """1-based inclusive span, starting within the contig."""
+    first = start % contig_len + 1
+    return first, first + length - 1
+
+
+def _contig_products(seqid, seq, circular, forward, reverse, limit) -> tuple:
+    """Every facing primer pair on one contig, with the number of sites
+    and the fewest mismatches seen for each primer."""
+    length = len(seq)
+    template = seq + seq if circular else seq
+    counts = {'forward': 0, 'reverse': 0}
+    best = {'forward': [], 'reverse': []}
+    products = []
+    pairings = (
+        ('+', ('forward', forward), ('reverse', revcomp(reverse))),
+        ('-', ('reverse', reverse), ('forward', revcomp(forward))),
+    )
+    for strand, (left_name, left), (right_name, right) in pairings:
+        found = {}
+        for name, primer in ((left_name, left), (right_name, right)):
+            found[name], fewest = find_sites(template, length, primer, limit)
+            counts[name] += len(found[name])
+            if fewest is not None:
+                best[name].append(fewest)
+        for left_start, left_mm in found[left_name]:
+            inner = left_start + len(left)
+            for right_start, right_mm in found[right_name]:
+                gap = right_start - inner
+                if circular:
+                    gap %= length
+                span = len(left) + gap + len(right)
+                if gap < 1 or span > length:
+                    continue
+                start, end = _span(inner, gap, length)
+                sequence = template[start - 1:end]
+                sites = {
+                    left_name: (*_span(left_start, len(left), length),
+                                left_mm),
+                    right_name: (*_span(right_start, len(right), length),
+                                 right_mm),
+                }
+                products.append({
+                    'seqid': seqid, 'strand': strand,
+                    'start': start, 'end': end, 'length': gap,
+                    'sequence': (
+                        sequence if strand == '+' else revcomp(sequence)),
+                    'forward': sites['forward'],
+                    'reverse': sites['reverse'],
+                })
+    return products, counts, best
+
+
+def amplify(
+    contigs: dict, circular_ids: set, forward: str, reverse: str,
+    max_mismatches: int, length_range: list,
+) -> dict:
+    """Search every contig and decide the outcome.
+
+    Returns ``products``, ``reason`` (None when recovered) and
+    ``best_mismatches``, the fewest seen for each primer. Several products
+    with one identical sequence are copies of the same locus, as in a
+    plastid inverted repeat, and all are returned as recovered. Products
+    that differ are returned with ``multiple_products``. When every product
+    is outside ``length_range``, only the shortest is returned."""
+    products = []
+    counts = {'forward': 0, 'reverse': 0}
+    best = {'forward': [], 'reverse': []}
+    for seqid, seq in contigs.items():
+        found, n_sites, fewest = _contig_products(
+            seqid, seq.upper(), seqid in circular_ids, forward, reverse,
+            max_mismatches)
+        products.extend(found)
+        for name in counts:
+            counts[name] += n_sites[name]
+            best[name].extend(fewest[name])
+
+    shortest, longest = length_range
+    in_range = [p for p in products if shortest <= p['length'] <= longest]
+    reason = None
+    if not all(counts.values()):
+        reason = REASON_SITE_NOT_FOUND
+    elif not products:
+        reason = REASON_NOT_PAIRED
+    elif not in_range:
+        reason = REASON_LENGTH
+        in_range = [min(products, key=lambda p: p['length'])]
+    elif len({p['sequence'] for p in in_range}) > 1:
+        reason = REASON_MULTIPLE
+    return {
+        'products': in_range,
+        'reason': reason,
+        'best_mismatches': {
+            name: min(values, default=None) for name, values in best.items()},
+    }

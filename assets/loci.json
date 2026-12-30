@@ -1,6 +1,6 @@
 {
-  "$schema": "wf5/loci-panel/v1",
-  "$description": "Organelle barcode/marker loci grouped by origin. Values are canonical NCBI [Gene Name] symbols (case-insensitive at NCBI). Only protein-coding loci — rRNA barcodes (12S, 16S) and tRNA barcodes (trnL) require a separate nucleotide-based extraction path (not miniprot).",
+  "$schema": "wf5/loci-panel/v2",
+  "$description": "Organelle barcode/marker loci grouped by origin. Each entry names the barcode region associated with a gene, by its canonical NCBI [Gene Name] symbol (case-insensitive at NCBI). A plain string is the CDS of that gene. An object is a non-coding region extracted by in-silico PCR: primers are written 5'->3', max_mismatches applies to each primer, and product_length is [min, max] in nt with the primers excluded. Format: spec 4.3; read by bin/locus_panel.py.",
 
   "animal_mt": [
     "COX1",
@@ -16,7 +16,16 @@
     "matK",
     "atpB",
     "ndhF",
-    "psbA",
+    {
+      "gene": "psbA",
+      "region": "trnH-psbA spacer",
+      "method": "primers",
+      "forward": {"name": "trnHf_05", "seq": "CGCGCATGGTGGATTCACAATCC"},
+      "reverse": {"name": "psbA3_f", "seq": "GTTATGCATGAACGTAATGCTC"},
+      "max_mismatches": 5,
+      "product_length": [100, 2000],
+      "source": "trnHf_05: Tate & Simpson 2003, Syst. Bot.; psbA3_f: Sang et al. 1997, Am. J. Bot. 84:1120-1136"
+    },
     "rpoB"
   ],
 

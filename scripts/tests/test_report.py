@@ -1927,6 +1927,72 @@ class TestBarcodesView(unittest.TestCase):
             self.assertTrue(recovered["is_partial"])
             self.assertNotIn(recovered, view["dropped"])
 
+    def _primer_locus(self, **changes):
+        return {
+            "gene": "psbA", "status": "pass", "reason": "",
+            "seqid": "path1", "start": "64", "end": "559", "strand": "+",
+            "identity": "not_applicable", "genetic_code": "not_applicable",
+            "length_nt": "496", "frame_ok": "not_applicable",
+            "region": "trnH-psbA spacer", "method": "primers",
+            "gene_overlap": "true",
+            "forward_primer": "trnHf_05", "forward_start": "41",
+            "forward_end": "63", "forward_mismatches": "0",
+            "reverse_primer": "psbA3_f", "reverse_start": "560",
+            "reverse_end": "581", "reverse_mismatches": "1", **changes,
+        }
+
+    def _render_barcodes(self, *loci):
+        metadata = base_metadata("ok")
+        metadata["barcodes"]["loci"] = list(loci)
+        return report_mod.barcodes_view(metadata), _render(metadata)
+
+    def test_primer_locus_states_region_and_method(self):
+        view, html = self._render_barcodes(self._primer_locus())
+        [locus] = view["recovered"]
+        self.assertTrue(locus["is_primer_defined"])
+        self.assertEqual(locus["overlap_warning"], "")
+        self.assertEqual(locus["frame_explanation"], "")
+        self.assertIn("coordinates differ", locus["region_explanation"])
+        for text in ("trnH-psbA spacer", "trnHf_05", "560–581",
+                     "Not applicable"):
+            self.assertIn(text, html)
+        self.assertNotIn("check region", html)
+
+    def test_primer_locus_away_from_gene_is_flagged(self):
+        view, html = self._render_barcodes(
+            self._primer_locus(gene_overlap="false"))
+        self.assertIn("psbA", view["recovered"][0]["overlap_warning"])
+        self.assertIn("check region", html)
+
+    def test_dropped_primer_locus_shows_what_was_seen(self):
+        no_site = {
+            "status": "not_found", "reason": "primer_site_not_found",
+            "start": "", "end": "", "length_nt": "", "gene_overlap": "",
+            "forward_start": "", "forward_end": "",
+            "forward_mismatches": "9",
+            "reverse_start": "", "reverse_end": "",
+            "reverse_mismatches": "",
+        }
+        view, html = self._render_barcodes(
+            self._primer_locus(**no_site),
+            self._primer_locus(status="fail", reason="multiple_products"),
+            self._primer_locus(
+                status="fail", reason="product_length_out_of_range"),
+            self._primer_locus(
+                status="not_found", reason="primers_not_paired"))
+        self.assertEqual(view["recovered"], [])
+        for locus in view["dropped"]:
+            self.assertNotEqual(locus["reason_text"], locus["reason"])
+        self.assertIn("closest site has 9 mismatches", html)
+        self.assertIn("no sequence to search", html)
+        self.assertIn("Found 496 nt at", html)
+
+    def test_cds_locus_has_no_primer_view(self):
+        view, _ = self._render_barcodes({
+            "gene": "rbcL", "status": "pass", "region": "CDS",
+            "method": "protein_alignment", "identity": "0.9"})
+        self.assertFalse(view["recovered"][0]["is_primer_defined"])
+
     def test_partial_locus_not_in_dropped_list(self):
         metadata = base_metadata("ok")
         metadata["barcodes"]["loci"] = [{

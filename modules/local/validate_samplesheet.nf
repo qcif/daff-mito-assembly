@@ -1,6 +1,7 @@
 // C1 preflight — runs once per invocation before per-sample fan-out.
 // Validates the CSV holistically and emits a normalised JSON array.
-// A non-zero exit from parse_samplesheet.py aborts the whole run cleanly.
+// Also checks the barcode locus panel, which every sample shares.
+// A non-zero exit from either check aborts the whole run cleanly.
 
 process VALIDATE_SAMPLESHEET {
     label 'process_low'
@@ -8,12 +9,14 @@ process VALIDATE_SAMPLESHEET {
     input:
     path samplesheet
     val data_dir_set
+    path locus_panel
 
     output:
     path 'samples.normalised.json', emit: json
 
     script:
     """
+    locus_panel.py ${locus_panel}
     parse_samplesheet.py \\
         --samplesheet ${samplesheet} \\
         ${data_dir_set ? '--data-dir-set' : ''} \\

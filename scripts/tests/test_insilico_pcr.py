@@ -1,0 +1,166 @@
+"""Unit tests for bin/insilico_pcr.py — primer search and pairing."""
+
+import importlib.util
+import random
+import unittest
+from pathlib import Path
+
+_spec = importlib.util.spec_from_file_location(
+    "insilico_pcr",
+    Path(__file__).resolve().parents[2] / "bin" / "insilico_pcr.py")
+pcr = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pcr)
+
+FWD = "CGCGCATGGTGGATTCACAATCC"
+REV = "GTTATGCATGAACGTAATGCTC"
+LIMIT = 3
+BOUNDS = [50, 400]
+
+
+def filler(n, seed):
+    return "".join(random.Random(seed).choices("ACGT", k=n))
+
+
+def mutate(primer, n):
+    """Change the first ``n`` bases."""
+    swap = {"A": "C", "C": "A", "G": "T", "T": "G"}
+    return "".join(swap[b] for b in primer[:n]) + primer[n:]
+
+
+INNER = filler(120, 1)
+AMPLICON = FWD + INNER + pcr.revcomp(REV)
+LEFT, RIGHT = filler(200, 2), filler(300, 3)
+
+
+def amplify(contigs, circular=(), bounds=BOUNDS, limit=LIMIT):
+    if isinstance(contigs, str):
+        contigs = {"c1": contigs}
+    return pcr.amplify(contigs, set(circular), FWD, REV, limit, bounds)
+
+
+class TestAmplify(unittest.TestCase):
+
+    def test_plus_strand_with_primers_trimmed(self):
+        result = amplify(LEFT + AMPLICON + RIGHT)
+        self.assertIsNone(result["reason"])
+        [product] = result["products"]
+        self.assertEqual(product["sequence"], INNER)
+        self.assertEqual(
+            (product["strand"], product["start"], product["end"]),
+            ("+", 224, 343))
+        self.assertEqual(product["forward"], (201, 223, 0))
+        self.assertEqual(product["reverse"], (344, 365, 0))
+
+    def test_minus_strand_same_sequence(self):
+        contig = pcr.revcomp(LEFT + AMPLICON + RIGHT)
+        [product] = amplify(contig)["products"]
+        self.assertEqual(product["sequence"], INNER)
+        self.assertEqual(product["strand"], "-")
+        self.assertEqual(
+            pcr.revcomp(contig[product["start"] - 1:product["end"]]), INNER)
+        for name, primer in (("forward", FWD), ("reverse", pcr.revcomp(REV))):
+            start, end, _ = product[name]
+            self.assertEqual(
+                pcr.revcomp(contig[start - 1:end]), primer)
+
+    def test_lower_case_contig(self):
+        [product] = amplify((LEFT + AMPLICON).lower())["products"]
+        self.assertEqual(product["sequence"], INNER)
+
+    def test_found_at_every_origin_position(self):
+        genome = LEFT + AMPLICON + RIGHT
+        size = len(genome)
+        for strand in "+-":
+            for cut in range(195, 370, 5):
+                contig = genome[cut:] + genome[:cut]
+                if strand == "-":
+                    contig = pcr.revcomp(contig)
+                with self.subTest(strand=strand, cut=cut):
+                    result = amplify(contig, circular=["c1"])
+                    [product] = result["products"]
+                    self.assertEqual(product["sequence"], INNER)
+                    self.assertTrue(1 <= product["start"] <= size)
+                    self.assertEqual(
+                        product["end"] - product["start"] + 1, len(INNER))
+                    doubled = contig * 2
+                    emitted = doubled[product["start"] - 1:product["end"]]
+                    self.assertEqual(
+                        emitted if strand == "+" else pcr.revcomp(emitted),
+                        INNER)
+
+    def test_split_product_not_joined_on_linear_contig(self):
+        genome = LEFT + AMPLICON + RIGHT
+        contig = genome[280:] + genome[:280]
+        result = amplify(contig)
+        self.assertEqual(result["reason"], pcr.REASON_NOT_PAIRED)
+        self.assertEqual(result["products"], [])
+
+    def test_mismatches_at_and_over_limit(self):
+        def contig(n):
+            return (LEFT + mutate(FWD, n) + INNER
+                    + pcr.revcomp(mutate(REV, 1)) + RIGHT)
+        [product] = amplify(contig(LIMIT))["products"]
+        self.assertEqual(product["forward"][2], LIMIT)
+        self.assertEqual(product["reverse"][2], 1)
+        over = amplify(contig(LIMIT + 1))
+        self.assertEqual(over["reason"], pcr.REASON_SITE_NOT_FOUND)
+        self.assertEqual(
+            over["best_mismatches"], {"forward": LIMIT + 1, "reverse": 1})
+
+    def test_ambiguous_base_is_a_mismatch(self):
+        contig = LEFT + "N" + AMPLICON[1:] + RIGHT
+        [product] = amplify(contig)["products"]
+        self.assertEqual(product["forward"][2], 1)
+
+    def test_one_site_missing(self):
+        for contig in (LEFT + FWD + RIGHT, LEFT + pcr.revcomp(REV) + RIGHT):
+            result = amplify(contig)
+            self.assertEqual(result["reason"], pcr.REASON_SITE_NOT_FOUND)
+            self.assertEqual(result["products"], [])
+
+    def test_nothing_to_search(self):
+        for contigs in ({}, {"c1": "ACGT"}):
+            result = amplify(contigs)
+            self.assertEqual(result["reason"], pcr.REASON_SITE_NOT_FOUND)
+            self.assertEqual(
+                result["best_mismatches"], {"forward": None, "reverse": None})
+
+    def test_sites_on_different_contigs_not_paired(self):
+        result = amplify({
+            "c1": LEFT + FWD + RIGHT, "c2": LEFT + pcr.revcomp(REV)})
+        self.assertEqual(result["reason"], pcr.REASON_NOT_PAIRED)
+
+    def test_sites_facing_away_not_paired(self):
+        contig = LEFT + pcr.revcomp(REV) + INNER + FWD + RIGHT
+        self.assertEqual(amplify(contig)["reason"], pcr.REASON_NOT_PAIRED)
+
+    def test_length_limits_are_inclusive(self):
+        contig = LEFT + AMPLICON + RIGHT
+        for bounds in ([120, 120], [1, 120], [120, 999]):
+            self.assertIsNone(amplify(contig, bounds=bounds)["reason"])
+        for bounds in ([121, 999], [1, 119]):
+            result = amplify(contig, bounds=bounds)
+            self.assertEqual(result["reason"], pcr.REASON_LENGTH)
+            self.assertEqual(result["products"][0]["length"], 120)
+
+    def test_identical_copies_all_returned(self):
+        contig = LEFT + AMPLICON + RIGHT * 2 + pcr.revcomp(AMPLICON) + LEFT
+        result = amplify(contig)
+        self.assertIsNone(result["reason"])
+        self.assertEqual(
+            [p["strand"] for p in result["products"]], ["+", "-"])
+
+    def test_different_products_are_ambiguous(self):
+        other = FWD + filler(130, 9) + pcr.revcomp(REV)
+        result = amplify(LEFT + AMPLICON + RIGHT * 2 + other + LEFT)
+        self.assertEqual(result["reason"], pcr.REASON_MULTIPLE)
+        self.assertEqual(len(result["products"]), 2)
+
+    def test_span_never_exceeds_a_circle(self):
+        contig = pcr.revcomp(REV) + "ACGTACGTAC" + FWD
+        result = amplify(contig, circular=["c1"], bounds=[1, 400])
+        self.assertEqual(result["reason"], pcr.REASON_NOT_PAIRED)
+
+
+if __name__ == "__main__":
+    unittest.main()

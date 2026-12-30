@@ -156,7 +156,40 @@ BARCODE_DROPOUT_REASONS = {
         "The extracted ORF carries an internal stop codon under every "
         "configured genetic-code table."
     ),
+    "primer_site_not_found": (
+        "At least one primer has no binding site on the assembly within "
+        "the mismatch limit. The region may be missing from the assembly "
+        "or too diverged for these primers."
+    ),
+    "primers_not_paired": (
+        "Both primers have a binding site, but no two sites face each "
+        "other on one contig, so there is no sequence between them to "
+        "extract."
+    ),
+    "product_length_out_of_range": (
+        "The sequence between the primer sites is outside the accepted "
+        "length range for this locus."
+    ),
+    "multiple_products": (
+        "The primers match more than one region and the sequences "
+        "differ, so no single barcode can be chosen."
+    ),
 }
+
+BARCODE_METHOD_PRIMERS = "primers"
+
+# Shown for a barcode cut out between two primers rather than from the
+# gene it is named after.
+BARCODE_REGION_EXPLANATION = (
+    "This barcode is the non-coding {region}, not the {gene} gene. It is "
+    "the sequence between two standard primers, so its coordinates differ "
+    "from the {gene} gene drawn on the genome map. Protein identity, "
+    "genetic code and reading-frame checks do not apply."
+)
+BARCODE_NO_GENE_OVERLAP_EXPLANATION = (
+    "The primer sites do not overlap an annotated {gene} gene. Check that "
+    "this is the intended region before using the barcode."
+)
 
 # Explanatory text for a `partial` locus (task 51 §3.5) — distinct from
 # BARCODE_DROPOUT_REASONS above, which only ever describes a true
@@ -1411,6 +1444,7 @@ def barcodes_view(
                 BARCODE_FRAME_EXPLANATION
                 if locus.get('frame_ok') == 'false' else ''
             ),
+            **_primer_locus_view(locus),
         }
         for locus in loci if locus.get('status') in RECOVERED_STATUSES
     ]
@@ -1419,6 +1453,7 @@ def barcodes_view(
             **locus,
             'reason_text': BARCODE_DROPOUT_REASONS.get(
                 locus.get('reason'), locus.get('reason') or 'Unknown.'),
+            **_primer_locus_view(locus),
         }
         for locus in loci if locus.get('status') not in RECOVERED_STATUSES
     ]
@@ -1428,6 +1463,31 @@ def barcodes_view(
         'n_passed': barcodes.get('n_passed'),
         'n_partial': barcodes.get('n_partial'),
         'n_total': len(loci),
+    }
+
+
+def _primer_locus_view(locus: dict) -> dict:
+    """Extra display fields for a primer-defined barcode. Bundles written
+    before the panel had any carry no ``method``."""
+    if locus.get('method') != BARCODE_METHOD_PRIMERS:
+        return {'is_primer_defined': False}
+    names = {'region': locus['region'], 'gene': locus['gene']}
+    primers = [
+        {
+            'name': locus[f'{side}_primer'],
+            'start': locus[f'{side}_start'],
+            'end': locus[f'{side}_end'],
+            'mismatches': locus[f'{side}_mismatches'],
+        }
+        for side in ('forward', 'reverse')
+    ]
+    return {
+        'is_primer_defined': True,
+        'region_explanation': BARCODE_REGION_EXPLANATION.format(**names),
+        'overlap_warning': (
+            BARCODE_NO_GENE_OVERLAP_EXPLANATION.format(**names)
+            if locus['gene_overlap'] == 'false' else ''),
+        'primers': primers,
     }
 
 

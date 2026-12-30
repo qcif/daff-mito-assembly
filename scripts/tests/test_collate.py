@@ -318,6 +318,10 @@ class TestPanelLoci(unittest.TestCase):
             path = write_json(Path(td) / "l.json", {"animal_mt": ["COX1"]})
             self.assertEqual(collate.panel_loci(path, "animal_mt"), ["COX1"])
             self.assertEqual(collate.panel_loci(path, "plant_pt"), [])
+            path = write_json(Path(td) / "p.json", {
+                "plant_pt": ["rbcL", {"gene": "psbA", "method": "primers"}]})
+            self.assertEqual(
+                collate.panel_loci(path, "plant_pt"), ["rbcL", "psbA"])
         self.assertEqual(collate.panel_loci(None, "animal_mt"), [])
 
 

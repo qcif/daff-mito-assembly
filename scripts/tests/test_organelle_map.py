@@ -331,6 +331,12 @@ class LoadLocusPanelTests(unittest.TestCase):
         path = _write(self.tmp, "p.json", json.dumps({"animal_mt": ["COX1"]}))
         self.assertEqual(om.load_locus_panel(path, None), frozenset())
 
+    def test_primer_locus_labels_its_gene(self):
+        path = _write(self.tmp, "p.json", json.dumps({
+            "plant_pt": ["rbcL", {"gene": "psbA", "method": "primers"}]}))
+        self.assertEqual(
+            om.load_locus_panel(path, "plant_pt"), {"RBCL", "PSBA"})
+
     def test_missing_file_returns_empty(self):
         self.assertEqual(
             om.load_locus_panel(self.tmp / "nope.json", "animal_mt"),
