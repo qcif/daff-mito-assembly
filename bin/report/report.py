@@ -1474,6 +1474,7 @@ def _primer_locus_view(locus: dict) -> dict:
     names = {'region': locus['region'], 'gene': locus['gene']}
     primers = [
         {
+            'direction': side.capitalize(),
             'name': locus[f'{side}_primer'],
             'start': locus[f'{side}_start'],
             'end': locus[f'{side}_end'],

@@ -16,6 +16,42 @@
 </div>
 {% endmacro %}
 
+{% macro render_primers_modal(locus, modal_id) %}
+<div class="modal fade" id="{{ modal_id }}" tabindex="-1"
+  aria-labelledby="{{ modal_id }}Label" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="{{ modal_id }}Label">{{ locus.gene }} primers</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"
+          aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Region: {{ locus.region }}</p>
+        <table class="table table-sm">
+          <thead>
+            <tr><th>Direction</th><th>Primer</th><th>Position</th><th>Mismatches</th></tr>
+          </thead>
+          <tbody>
+            {% for primer in locus.primers %}
+            <tr>
+              <td>{{ primer.direction }}</td>
+              <td>{{ primer.name }}</td>
+              <td>{{ primer.start }}–{{ primer.end }}</td>
+              <td>{{ primer.mismatches }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% if locus.n_weaker %}
+        <p>{{ locus.n_weaker }} weaker primer match{{ 'es' if locus.n_weaker > 1 }} ignored</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
 {% if terminal %}
 <div class="alert alert-secondary">
   No assembly was attempted for this sample
@@ -62,7 +98,10 @@
           {% if locus.overlap_warning %}
           {{ render_badge('check region', 'warning', locus.overlap_warning) }}
           {% endif %}
-          {{ render_primers(locus) }}
+          <button class="btn btn-sm btn-outline-secondary py-0" type="button"
+            data-bs-toggle="modal" data-bs-target="#primersModal{{ loop.index }}">
+            Primers
+          </button>
           {% else %}
           {{ locus.region or 'CDS' }}
           {% endif %}
@@ -80,8 +119,8 @@
           {% endif %}
         </td>
         {% if locus.is_primer_defined %}
-        <td class="text-muted">Not applicable</td>
-        <td class="text-muted">Not applicable</td>
+        <td class="text-muted">N/A</td>
+        <td class="text-muted">N/A</td>
         {% else %}
         <td>{{ (locus.identity | float * 100) | round(1) if locus.identity else '-' }}%</td>
         <td>{{ render_genetic_code_badge(locus.genetic_code) }}</td>
@@ -103,6 +142,12 @@
       {% endfor %}
     </tbody>
   </table>
+
+  {% for locus in barcodes_view.recovered %}
+  {% if locus.is_primer_defined %}
+  {{ render_primers_modal(locus, 'primersModal' ~ loop.index) }}
+  {% endif %}
+  {% endfor %}
 </section>
 
 {% if barcodes_view.dropped %}

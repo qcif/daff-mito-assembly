@@ -1955,10 +1955,23 @@ class TestBarcodesView(unittest.TestCase):
         self.assertEqual(locus["frame_explanation"], "")
         self.assertIn("coordinates differ", locus["region_explanation"])
         for text in ("trnH-psbA spacer", "trnHf_05", "560–581",
-                     "Not applicable"):
+                     '<td class="text-muted">N/A</td>'):
             self.assertIn(text, html)
+        self.assertNotIn("Not applicable", html)
         self.assertNotIn("check region", html)
         self.assertNotIn("weaker primer match", html)
+
+    def test_primers_shown_in_a_modal_per_barcode(self):
+        _, html = self._render_barcodes(
+            self._primer_locus(), self._primer_locus(gene="trnL"))
+        for n in (1, 2):
+            self.assertEqual(
+                html.count(f'data-bs-target="#primersModal{n}"'), 1)
+            self.assertEqual(html.count(f'id="primersModal{n}"'), 1)
+        table = html[html.index("Recovered barcodes"):
+                     html.index('id="primersModal1"')]
+        self.assertNotIn("trnHf_05", table)
+        self.assertIn("trnL primers", html)
 
     def test_ignored_weaker_products_are_stated(self):
         for n, text in (("1", "1 weaker primer match ignored"),
