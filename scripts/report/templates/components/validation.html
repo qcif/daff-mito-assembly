@@ -409,15 +409,11 @@
   {% for t in depth_view.tracks %}
   <div class="my-3">
     <h4 class="h6"><code>{{ t.contig }}</code> ({{ '{:,}'.format(t.length) }} bp, {{ 'circular' if t.circular else 'linear' }})</h4>
-    <p class="small mb-1">
-      Median {{ '%g' | format(t.median) }}×; 90% of positions between {{ t.p5 }}× and {{ t.p95 }}×.
-      Below {{ '%g' | format(t.low_depth) }}×: {{ '%.1f' | format(100 * t.low_depth_fraction) }}% of positions.
-      {% if t.uncovered_bp %}
-      <strong>No reads: {{ '{:,}'.format(t.uncovered_bp) }} bp in {{ t.zero_depth_runs | length }} stretch{{ 'es' if t.zero_depth_runs | length != 1 }}.</strong>
-      {% else %}
-      No uncovered positions.
-      {% endif %}
-    </p>
+    <div class="d-flex flex-wrap gap-3 mb-1 depth-badges">
+      {% for b in t.badges %}
+      <span class="text-nowrap">{{ render_badge(b.text | e, b.class) }} {{ info_badge(b.info) }}</span>
+      {% endfor %}
+    </div>
     <div id="depth-chart-{{ loop.index }}" style="width: 100%;"></div>
     <script>renderDepthChart('depth-chart-{{ loop.index }}', {{ t | tojson }});</script>
   </div>

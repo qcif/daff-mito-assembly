@@ -266,6 +266,9 @@ The plant ratios are high because those targets still count whole reads
   §3.4 says (approved deviation). Validation holds everything that bears
   on trust. They come last because plant mitochondria get one chart per
   contig. The Assembly tab's coverage chart points to them.
+- **Each chart's statistics are coloured badges** (requested on review).
+  The median uses the coverage gate's floors. The other cutoffs are
+  provisional and have only the three fixtures behind them.
 - **Logging follows task 88_script_logging**, which merged while this
   task was open. The log gives the alignments kept, a line per contig and
   the reason if minimap2 fails.
@@ -284,7 +287,7 @@ The plant ratios are high because those targets still count whole reads
 
 **Verification**
 
-- 1,323 unit tests pass, `bin/` at 100 % branch coverage; flake8 clean.
+- 1,325 unit tests pass, `bin/` at 100 % branch coverage; flake8 clean.
 - Plain stub run and all five failure-injection cases pass. The
   diagnostic case now also fails `TARGET_DEPTH`.
 - Full integration run on Nextflow 25.04.0; all assertions pass. It was

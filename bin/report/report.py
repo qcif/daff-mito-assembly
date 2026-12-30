@@ -22,6 +22,7 @@ caveat is never visible only behind a tab a reader might not open.
 """
 
 import json
+import math
 import os
 import statistics
 from datetime import datetime, timedelta
@@ -207,6 +208,16 @@ KEY_FINDING_THRESHOLDS = {
     'top_hit_identity': {
         'warning': SPECIES_IDENTITY_THRESHOLD, 'danger': 80.0,
     },
+}
+
+# Cutoffs for the badges above each read-depth chart; more than this is
+# worse. The median uses the coverage gate's own floors.
+# Provisional, and they affect only the badge colours.
+DEPTH_BADGE_THRESHOLDS = {
+    # Larger of median / p5 and p95 / median.
+    'spread': {'warning': 2.0, 'danger': 4.0},
+    'low_depth_fraction': {'warning': 0.01, 'danger': 0.10},
+    'uncovered_bp': {'warning': 0, 'danger': 100},
 }
 
 
@@ -1135,15 +1146,15 @@ def depth_view(
         return None
     bin_metadata = (
         metadata.get('assembly') or {}).get('bin_metadata') or {}
+    gate = (metadata.get('coverage') or {}).get('gate') or {}
+    low_depth = depth.get('low_depth_threshold')
     fraction = depth.get('subsample_fraction')
     return {
         'tracks': [
             {
                 **contig,
-                'low_depth': depth.get('low_depth_threshold'),
-                'uncovered_bp': sum(
-                    end - start + 1
-                    for start, end in contig['zero_depth_runs']),
+                'low_depth': low_depth,
+                'badges': _depth_badges(contig, low_depth, gate),
                 'bands': _plastome_bands(bin_metadata, contig['length']),
             }
             for contig in depth['contigs']
@@ -1153,6 +1164,69 @@ def depth_view(
             if fraction is not None and fraction < 1 else None),
         'filters': depth.get('filters') or {},
     }
+
+
+def _depth_badges(contig: dict, low_depth: float, gate: dict) -> list:
+    """One contig's depth statistics as badges, each with a severity
+    class and an explanation that states its cutoffs."""
+    median, p5, p95 = contig['median'], contig['p5'], contig['p95']
+    fail, warn = gate.get('hard_min_required'), gate.get('warn_threshold')
+    runs = contig['zero_depth_runs']
+    uncovered = sum(end - start + 1 for start, end in runs)
+    low_fraction = contig['low_depth_fraction']
+    spread = max(median / p5, p95 / median) if p5 else math.inf
+
+    has_floors = fail is not None and warn is not None
+    median_info = (
+        'Half of the positions have at least this many reads.')
+    if has_floors:
+        median_info += (
+            f' Yellow at {warn:g}× or less, red at {fail:g}× or less: the '
+            'warn and fail floors of the coverage gate.')
+    limits = DEPTH_BADGE_THRESHOLDS
+    low, zero = limits['low_depth_fraction'], limits['uncovered_bp']
+    uncovered_info = 'Positions that no counted read covers.'
+    if runs:
+        uncovered_info += (
+            f' Here they form {len(runs)} '
+            f"stretch{'es' if len(runs) != 1 else ''}, shaded red in the "
+            'chart.')
+    return [
+        {
+            'class': (
+                _severity_below(median, warn, fail)
+                if has_floors else 'secondary'),
+            'text': f'Median: {median:g}×',
+            'info': median_info,
+        },
+        {
+            'class': _severity_above(spread, **limits['spread']),
+            'text': f'90% range: {p5:g}–{p95:g}×',
+            'info': (
+                'The middle 90% of positions fall in this range (5th to '
+                '95th percentile). A narrow range means even depth. Yellow '
+                'when either end is more than '
+                f"{limits['spread']['warning']:g} times above or below the "
+                f"median, red for more than {limits['spread']['danger']:g} "
+                'times. A wide range is normal at very low depth.'),
+        },
+        {
+            'class': _severity_above(low_fraction, **low),
+            'text': f'<{low_depth:g}×: {100 * low_fraction:.1f}%',
+            'info': (
+                f'Share of positions with fewer than {low_depth:g} reads, '
+                'where the sequence is less reliable. Yellow above '
+                f"{100 * low['warning']:g}%, red above "
+                f"{100 * low['danger']:g}%."),
+        },
+        {
+            'class': _severity_above(uncovered, **zero),
+            'text': f'Zero coverage: {uncovered:,} bp',
+            'info': (
+                f'{uncovered_info} A gap may be a wrong join. Yellow above '
+                f"{zero['warning']} bp, red above {zero['danger']} bp."),
+        },
+    ]
 
 
 def _plastome_bands(bin_metadata: dict, length: int) -> list:

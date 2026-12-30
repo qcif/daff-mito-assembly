@@ -2597,12 +2597,13 @@ class TestReadDepth(unittest.TestCase):
 
     def test_chart_and_summary_line(self):
         view, page = self._render(self._metadata())
-        self.assertEqual(view["tracks"][0]["uncovered_bp"], 5)
         self.assertEqual(view["tracks"][0]["bands"], [])
         self.assertIsNone(view["subsampled_pct"])
         self.assertIn("renderDepthChart('depth-chart-1'", page)
-        self.assertIn("No reads: 5 bp in 2 stretches.", page)
-        self.assertIn("12.0% of positions", page)
+        for text in ("Median: 40×", "90% range: 3–52×",
+                     "&lt;10×: 12.0%", "Zero coverage: 5 bp"):
+            self.assertIn(f"{text}</span>", page)
+        self.assertIn("form 2 stretches", page)
         self.assertNotIn("subsampled to", page)
         self.assertNotIn("inverted-repeat copies", page)
 
@@ -2624,10 +2625,43 @@ class TestReadDepth(unittest.TestCase):
         _, page = self._render(self._metadata(), fraction=0.507)
         self.assertIn("subsampled to 50.7%", page)
 
-    def test_fully_covered_contig(self):
-        contig = {**self.CONTIG, "zero_depth_runs": []}
-        _, page = self._render(self._metadata(contig), contig=contig)
-        self.assertIn("No uncovered positions.", page)
+    def _badge_classes(self, gate=None, **values):
+        contig = {
+            "median": 40, "p5": 30, "p95": 50, "low_depth_fraction": 0,
+            "zero_depth_runs": [], **values}
+        gate = {"hard_min_required": 10, "warn_threshold": 30} \
+            if gate is None else gate
+        return [
+            b["class"] for b in report_mod._depth_badges(contig, 10, gate)]
+
+    def test_badge_colours(self):
+        good = ["success"] * 4
+        self.assertEqual(self._badge_classes(), good)
+        for index, severity, values in (
+            (0, "warning", {"median": 29, "p5": 20}),
+            (0, "danger", {"median": 9, "p5": 7, "p95": 12}),
+            (1, "warning", {"p5": 19}),
+            (1, "warning", {"p95": 81}),
+            (1, "danger", {"p5": 9}),
+            (1, "danger", {"p5": 0}),
+            (2, "warning", {"low_depth_fraction": 0.02}),
+            (2, "danger", {"low_depth_fraction": 0.2}),
+            (3, "warning", {"zero_depth_runs": [[1, 1]]}),
+            (3, "warning", {"zero_depth_runs": [[1, 100]]}),
+            (3, "danger", {"zero_depth_runs": [[1, 50], [60, 110]]}),
+        ):
+            with self.subTest(values=values):
+                expected = list(good)
+                expected[index] = severity
+                self.assertEqual(self._badge_classes(**values), expected)
+
+    def test_median_badge_is_neutral_without_gate_floors(self):
+        self.assertEqual(self._badge_classes(gate={})[0], "secondary")
+
+    def test_nothing_mapped(self):
+        self.assertEqual(self._badge_classes(
+            median=0, p5=0, p95=0, low_depth_fraction=1,
+            zero_depth_runs=[[1, 200]]), ["danger"] * 4)
 
     def test_plastome_bands_match_the_map(self):
         metadata = self._metadata(
