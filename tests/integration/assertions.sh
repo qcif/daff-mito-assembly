@@ -1120,6 +1120,9 @@ def problem(locus):
         return 'not labelled as its panel region'
     if row['gene_overlap'] == 'false':
         return 'gene_overlap is false'
+    # Neither test organism needs a fallback pair.
+    if row['forward_primer'] != locus['forward']['name']:
+        return f"used fallback primers {row['forward_primer']}"
     start, end = int(row['start']), int(row['end'])
 
     def spans(name):

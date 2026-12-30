@@ -11,7 +11,13 @@ the origin of a circular contig has ``end`` greater than the contig length,
 as in GFF3.
 """
 
-COMPLEMENT = str.maketrans('ACGTN', 'TGCAN')
+COMPLEMENT = str.maketrans('ACGTRYMKSWBDHVN', 'TGCAYRKMSWVHDBN')
+# The template bases each primer base pairs with.
+IUPAC = {
+    'A': 'A', 'C': 'C', 'G': 'G', 'T': 'T', 'R': 'AG', 'Y': 'CT',
+    'M': 'AC', 'K': 'GT', 'S': 'CG', 'W': 'AT', 'B': 'CGT', 'D': 'AGT',
+    'H': 'ACT', 'V': 'ACG', 'N': 'ACGT',
+}
 
 REASON_SITE_NOT_FOUND = 'primer_site_not_found'
 REASON_NOT_PAIRED = 'primers_not_paired'
@@ -31,12 +37,13 @@ def find_sites(template: str, n_starts: int, primer: str, limit: int):
     sites = []
     best = None
     size = len(primer)
+    allowed = [IUPAC[base] for base in primer]
     for start in range(min(n_starts, len(template) - size + 1)):
         # Stop counting once a site can neither qualify nor be the best.
         ceiling = size if best is None else max(limit, best)
         mismatches = 0
         for offset in range(size):
-            if template[start + offset] != primer[offset]:
+            if template[start + offset] not in allowed[offset]:
                 mismatches += 1
                 if mismatches > ceiling:
                     break
@@ -157,3 +164,35 @@ def amplify(
         'best_mismatches': {
             name: min(values, default=None) for name, values in best.items()},
     }
+
+
+def _closeness(result: dict) -> tuple:
+    """Sort key: mismatches in the worse primer, then in both."""
+    return min(
+        (_worst_mismatches(p), p['forward'][2] + p['reverse'][2])
+        for p in result['products'])
+
+
+def amplify_with_fallbacks(
+    contigs: dict, circular_ids: set, primer_sets: list,
+) -> tuple:
+    """``(primer_set, result)`` for the pair whose outcome is used.
+
+    The first pair decides whenever it gives a product of the right
+    length. Otherwise the closest-matching fallback is used, or the first
+    pair's outcome if no fallback gives a product either."""
+    candidates = []
+    for primers in primer_sets:
+        result = amplify(
+            contigs, circular_ids, primers['forward']['seq'],
+            primers['reverse']['seq'], primers['max_mismatches'],
+            primers['product_length'])
+        usable = result['reason'] in (None, REASON_MULTIPLE)
+        if primers is primer_sets[0]:
+            first = primers, result
+            if usable:
+                return first
+        elif usable:
+            candidates.append((primers, result))
+    return min(
+        candidates, key=lambda pair: _closeness(pair[1]), default=first)

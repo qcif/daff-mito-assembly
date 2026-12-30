@@ -577,6 +577,24 @@ class TestPrimerLocus(BaseCase):
              ("fail", "multiple_products", "80")])
         self.assertEqual((fasta, coords), ("", ""))
 
+    def test_fallback_primers_used_and_named(self):
+        fallback = {
+            "forward": {"name": "F2", "seq": FWD_PRIMER},
+            "reverse": {"name": "R2", "seq": REV_PRIMER},
+            "max_mismatches": 3, "product_length": [50, 400],
+            "source": "citation"}
+        locus = {
+            **SPACER_LOCUS, "fallbacks": [fallback], "max_mismatches": 0,
+            "forward": {"name": "F1", "seq": "ACGGTCTTAGGCAACTTGAC"}}
+        with self.assertLogs(level="INFO") as log:
+            [row], fasta, coords = self._psba(PLASTOME, loci=[locus])
+        self.assertIn("using fallback primers F2/R2", "".join(log.output))
+        self.assertEqual(
+            (row["status"], row["forward_primer"], row["reverse_primer"],
+             row["region"]), ("pass", "F2", "R2", "trnH-psbA spacer"))
+        self.assertIn(SPACER, fasta)
+        self.assertIn("Name=F2", coords)
+
     def test_weaker_product_ignored_and_counted(self):
         weaker = "A" + FWD_PRIMER[1:] + SPACER[:80] + revcomp(REV_PRIMER)
         with self.assertLogs(level="INFO") as log:

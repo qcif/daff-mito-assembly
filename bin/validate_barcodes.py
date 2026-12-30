@@ -85,9 +85,9 @@ from Bio.Seq import Seq
 from insilico_pcr import (
     REASON_NOT_PAIRED,
     REASON_SITE_NOT_FOUND,
-    amplify,
+    amplify_with_fallbacks,
 )
-from locus_panel import METHOD_PRIMERS, load_panel
+from locus_panel import METHOD_PRIMERS, load_panel, primer_sets
 from rotate_target import is_circular
 from src import logs
 
@@ -651,10 +651,15 @@ def extract_primer_locus(
     """``(tsv_rows, fasta_lines, coords_lines)`` for one primer-defined
     locus. ``gene_features`` is None when the locus is named after an RNA
     gene, which ``cds.gff`` cannot hold."""
-    result = amplify(
-        contigs, circular_ids, locus['forward']['seq'],
-        locus['reverse']['seq'], locus['max_mismatches'],
-        locus['product_length'])
+    used, result = amplify_with_fallbacks(
+        contigs, circular_ids, primer_sets(locus))
+    if used is not locus:
+        LOG.info(
+            'Locus %s: %s/%s found nothing, using fallback primers %s/%s',
+            locus['gene'], locus['forward']['name'],
+            locus['reverse']['name'], used['forward']['name'],
+            used['reverse']['name'])
+        locus = {**locus, **used}
     reason = result['reason']
     best = result['best_mismatches']
     if reason in (REASON_SITE_NOT_FOUND, REASON_NOT_PAIRED):

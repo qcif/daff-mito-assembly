@@ -29,6 +29,15 @@ PRIMER_LOCUS = {
 }
 
 
+FALLBACK = {
+    "forward": {"name": "F2", "seq": "ACGTRYKM"},
+    "reverse": {"name": "R2", "seq": "GGCCNNWS"},
+    "max_mismatches": 1,
+    "product_length": [100, 800],
+    "source": "citation 2",
+}
+
+
 def locus(**changes):
     entry = copy.deepcopy(PRIMER_LOCUS)
     entry.update(changes)
@@ -97,7 +106,7 @@ class TestPanel(unittest.TestCase):
             "primer keys": locus(forward={"seq": "ACGT"}),
             "primer name": locus(forward={"name": "", "seq": "ACGT"}),
             "primer empty": locus(reverse={"name": "R", "seq": ""}),
-            "primer alphabet": locus(reverse={"name": "R", "seq": "ACGN"}),
+            "primer alphabet": locus(reverse={"name": "R", "seq": "ACGX"}),
             "mismatches text": locus(max_mismatches="TBD"),
             "mismatches bool": locus(max_mismatches=True),
             "mismatches negative": locus(max_mismatches=-1),
@@ -107,10 +116,34 @@ class TestPanel(unittest.TestCase):
             "length not numbers": locus(product_length=["a", "b"]),
             "length zero": locus(product_length=[0, 5]),
             "length reversed": locus(product_length=[200, 100]),
+            "fallbacks not a list": locus(fallbacks={}),
+            "fallback not an object": locus(fallbacks=["12S"]),
+            "fallback missing key": locus(fallbacks=[{}]),
+            "fallback with a gene": locus(
+                fallbacks=[{**FALLBACK, "gene": "psbA"}]),
+            "fallback mismatches": locus(
+                fallbacks=[{**FALLBACK, "max_mismatches": 8}]),
+            "fallback blank source": locus(
+                fallbacks=[{**FALLBACK, "source": ""}]),
         }
         for name, entry in bad.items():
             with self.subTest(name), self.assertRaises(lp.PanelError):
                 self.load({"plant_pt": [entry]})
+
+    def test_primer_sets_in_the_order_tried(self):
+        [entry] = self.load(
+            {"plant_pt": [locus(fallbacks=[FALLBACK])]})["plant_pt"]
+        self.assertEqual(lp.primer_sets(entry), [entry, FALLBACK])
+        self.assertEqual(lp.primer_sets(PRIMER_LOCUS), [PRIMER_LOCUS])
+
+    def test_shipped_fallbacks(self):
+        panel = lp.load_panel(REPO / "assets" / "loci.json")
+        self.assertEqual(
+            {x["gene"]: [(s["forward"]["name"], s["max_mismatches"])
+                         for s in x["fallbacks"]]
+             for loci in panel.values() for x in loci if "fallbacks" in x},
+            {"12S": [("12S.C345.F", 4), ("12S.C1.F", 4)],
+             "16S": [("16S.C345.F", 3), ("16S.C1.F", 4)]})
 
     def test_bad_structure_rejected(self):
         for panel in ([], {"plant_pt": "rbcL"},

@@ -271,3 +271,14 @@ separated; misses are mostly algae, parasites, ferns and spikemosses.
 **Final check (2026-12-31).** Full integration run with the closest-match
 rule: no failed tasks, all assertions passed, `weaker_products_ignored` 0 for
 all four primer loci.
+
+**Nematode fallback primers (approved 2026-12-31).** The 12S and 16S pairs
+miss about 91 % of nematodes, so both loci gained the two Chan et al. 2020
+pairs as fallbacks. Nematode recovery rises from 18 to 201 (12S) and 20 to
+208 (16S) of 212 genomes. The shipped code was run on every nematode, every
+other rescued genome and 165 ordinary genomes; the ordinary ones were
+unchanged. Figures and the four doubtful 12S products are in spec §2.3.
+A mollusc-only pair was not added: 16S misses 4 of 812 molluscs.
+
+Integration on the final code (resumed from the full run on the code merged
+with main): no failed tasks, all assertions passed.

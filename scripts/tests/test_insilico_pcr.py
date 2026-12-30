@@ -38,6 +38,78 @@ def amplify(contigs, circular=(), bounds=BOUNDS, limit=LIMIT):
     return pcr.amplify(contigs, set(circular), FWD, REV, limit, bounds)
 
 
+def primer_set(forward, reverse, limit=LIMIT):
+    return {
+        "forward": {"name": "F", "seq": forward},
+        "reverse": {"name": "R", "seq": reverse},
+        "max_mismatches": limit, "product_length": BOUNDS}
+
+
+class TestFallbacks(unittest.TestCase):
+    FWD2, REV2 = filler(20, 21), filler(20, 22)
+    FWD3, REV3 = filler(20, 23), filler(20, 24)
+    SETS = [primer_set(FWD, REV), primer_set(FWD2, REV2),
+            primer_set(FWD3, REV3)]
+
+    @staticmethod
+    def product(forward, reverse, seed, size=130):
+        return forward + filler(size, seed) + pcr.revcomp(reverse)
+
+    def run_sets(self, *parts):
+        contig = LEFT + "".join(part + RIGHT * 2 for part in parts)
+        used, result = pcr.amplify_with_fallbacks(
+            {"c1": contig}, set(), self.SETS)
+        return self.SETS.index(used), result
+
+    def test_first_pair_wins_even_when_a_fallback_is_closer(self):
+        used, result = self.run_sets(
+            self.product(mutate(FWD, 3), REV, 31),
+            self.product(self.FWD2, self.REV2, 32))
+        self.assertEqual(used, 0)
+        self.assertEqual(result["products"][0]["sequence"], filler(130, 31))
+
+    def test_ambiguous_first_pair_is_not_replaced(self):
+        used, result = self.run_sets(
+            self.product(FWD, REV, 31), self.product(FWD, REV, 33),
+            self.product(self.FWD2, self.REV2, 32))
+        self.assertEqual((used, result["reason"]), (0, pcr.REASON_MULTIPLE))
+
+    def test_closest_fallback_wins(self):
+        used, result = self.run_sets(
+            self.product(mutate(self.FWD2, 1), mutate(self.REV2, 1), 32),
+            self.product(self.FWD3, mutate(self.REV3, 1), 34))
+        self.assertEqual(used, 2)
+        self.assertIsNone(result["reason"])
+
+    def test_fallback_used_when_first_product_has_wrong_length(self):
+        used, _ = self.run_sets(
+            self.product(FWD, REV, 31, size=500),
+            self.product(self.FWD2, self.REV2, 32))
+        self.assertEqual(used, 1)
+
+    def test_first_pair_reported_when_nothing_works(self):
+        used, result = self.run_sets(self.product(FWD, REV, 31, size=500))
+        self.assertEqual((used, result["reason"]), (0, pcr.REASON_LENGTH))
+        self.assertEqual(
+            self.run_sets()[1]["reason"], pcr.REASON_SITE_NOT_FOUND)
+
+
+class TestAmbiguityCodes(unittest.TestCase):
+
+    def test_code_matches_only_its_bases(self):
+        for template, mismatches in (("ACA", 0), ("ACG", 0), ("ACT", 1),
+                                     ("ACN", 1), ("ACR", 1)):
+            self.assertEqual(
+                pcr.find_sites(template, 1, "ACR", 3),
+                ([(0, mismatches)], mismatches), template)
+
+    def test_reverse_complement(self):
+        self.assertEqual(pcr.revcomp("ACGTRYMKSWBDHVN"), "NBDHVWSMKRYACGT")
+        for code, bases in pcr.IUPAC.items():
+            self.assertEqual(
+                set(pcr.IUPAC[pcr.revcomp(code)]), set(pcr.revcomp(bases)))
+
+
 class TestAmplify(unittest.TestCase):
 
     def test_plus_strand_with_primers_trimmed(self):

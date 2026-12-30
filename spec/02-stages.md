@@ -514,6 +514,12 @@ cannot be extracted: one name must not mean two sequences.
   A contig is circular if `bin_metadata.json` says so, or if the target is
   the whole plastome built by C4. Each primer may have up to
   `max_mismatches` mismatches; an ambiguous base counts as one.
+- **Fallback primers.** A locus may list further pairs, each with its own
+  limits. They are tried only when the first pair gives no product of the
+  right length; the closest-matching one is used. A genome the first pair
+  recovers therefore never changes. The primer columns name the pair used,
+  and so does the task log. Fallback barcodes cover a different stretch of
+  the same gene, so they do not align end to end with first-pair ones.
 - **Closest match first.** Among products inside the length range, only
   those with the fewest mismatches in their worse primer are kept, so a
   looser site is used only when no closer one exists. The number of weaker
@@ -566,7 +572,26 @@ below 0.1 %.
 Looser is not safe: at 60 % primer identity a chance product appears in
 17–100 % of genomes, because the primers are only 20–25 nt. Adding other
 published primer pairs gains 0.3–0.6 % and can shift the ends of the
-barcode, so each locus has one pair.
+barcode, so there are none for the same group of organisms.
+
+**Fallback pairs for `animal_mt`.** The first pairs miss almost all
+nematodes. 12S and 16S fall back to the phylum-wide pairs of Chan et al.
+2020 (doi:10.1186/s13071-020-04242-8): `C345` for clades III-V and `C1` for
+clade I. Their limits are lower because they contain ambiguity codes, which
+match by chance more often.
+
+| Locus | Fallback limits (`C345`, `C1`) | Typical length | Nematodes, first pair only | Nematodes, with fallbacks | Reversed genomes with any product |
+|---|---|---|---|---|---|
+| `12S` | 4, 4 | 470 nt | 18 of 212 | 201 of 212 | 1 of 2,111 |
+| `16S` | 3, 4 | 225 nt | 20 of 212 | 208 of 212 | 0 of 2,111 |
+
+All nematode products lie in the RefSeq-annotated gene, except one 12S that
+starts 112 nt before it. `C1` also recovers other animals the first pairs
+miss: 12S in 404 genomes (175 cnidarians, 54 molluscs, 52 flatworms) and 16S
+in 61. Four of those 12S products lie outside the annotated gene (*Perna
+perna*, *Liposcelis entomophila*, *Pallisentis celatus*, *Sinergasilus
+polycolpus*); whether the product or the annotation is wrong is not known.
+The table above gives the first pairs alone.
 
 **Why there is no fallback for `psbA`.** The alternative is to cut between
 the annotated `trnH-GUG` and `psbA` genes. On the 956 genomes the primers
