@@ -26,6 +26,7 @@ CONSTITUTION.md rule 14.
 """
 
 import importlib.util
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,6 +41,7 @@ MODULE_PATH = (
 _spec = importlib.util.spec_from_file_location(
     "plastid_canonicalise", MODULE_PATH
 )
+sys.path.insert(0, str(MODULE_PATH.parent))
 pc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pc)
 

@@ -8,8 +8,11 @@
 process JOIN_ANNOTATION_SCORES {
     tag          "${meta.sample_id}"
     label        'process_low'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/annotation",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(annotation_gff), path(annotation_summary),
@@ -19,10 +22,13 @@ process JOIN_ANNOTATION_SCORES {
     tuple val(meta),
           path("${meta.sample_id}.gff"),
           path("annotation_summary.json"), emit: annotation
+    path "logs/JOIN_ANNOTATION_SCORES.log", emit: log
 
     script:
     """
     annotation_scores.py \\
+        --log-file logs/JOIN_ANNOTATION_SCORES.log \\
+        --sample-id ${meta.sample_id} \\
         --merged-gff ${annotation_gff} \\
         --annotation-summary ${annotation_summary} \\
         --blast-tsv ${blast_tsv} \\
@@ -32,6 +38,8 @@ process JOIN_ANNOTATION_SCORES {
 
     stub:
     """
+    mkdir -p logs
+    touch logs/JOIN_ANNOTATION_SCORES.log
     touch ${meta.sample_id}.gff annotation_summary.json
     """
 }

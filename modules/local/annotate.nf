@@ -14,8 +14,11 @@
 process ANNOTATE {
     tag          "${meta.sample_id}"
     label        'process_medium'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/annotation",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(target_fasta), path(cds_gff), path(genetic_code_json),
@@ -29,6 +32,7 @@ process ANNOTATE {
           path("${meta.sample_id}.gff"),
           path("annotation_summary.json"), emit: annotation
     path "mitos.log", optional: true, emit: mitos_log
+    path "logs/ANNOTATE.log", emit: log
 
     script:
     def cfg = params.annotate[meta.assembly_target]
@@ -60,6 +64,7 @@ process ANNOTATE {
     fi
 
     annotate_summary.py \\
+        --log-file logs/ANNOTATE.log \\
         --cds-gff ${cds_gff} \\
         --sample-id ${meta.sample_id} \\
         --assembly-target ${meta.assembly_target} \\
@@ -72,6 +77,8 @@ process ANNOTATE {
 
     stub:
     """
+    mkdir -p logs
+    touch logs/ANNOTATE.log
     touch ${meta.sample_id}.gff annotation_summary.json
     """
 }

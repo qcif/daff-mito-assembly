@@ -35,10 +35,12 @@ process RUN_REPORT {
     output:
     path "run_manifest.json", emit: manifest
     path "run-report.html",   emit: report
+    path "logs/RUN_REPORT.log", emit: log
 
     script:
     """
     run_report.py \\
+        --log-file logs/RUN_REPORT.log \\
         ${bundles ? '--metadata-json */metadata.json' : ''} \\
         --samplesheet ${samplesheet} \\
         --refs-manifest ${refs_manifest} \\

@@ -51,6 +51,14 @@ def format_bytes(n: int) -> str:
     return f'{n} B'
 
 
+def describe_schema_error(exc: Exception) -> str:
+    """Where and how a document failed its schema. The offending value is
+    left out, because it can be submitter free text."""
+    if hasattr(exc, 'json_path'):
+        return f'{exc.json_path} fails the "{exc.validator}" rule'
+    return f'{type(exc).__name__}: {exc}'
+
+
 def unavailable_diagnostics(metadata: dict) -> dict:
     """Diagnostic name -> reason, for each picture that should exist for
     this sample but does not. Not-applicable pictures are left out."""

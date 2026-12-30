@@ -30,11 +30,15 @@ for the benchmark that should set them.
 """
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 
 # Sibling module in bin/, staged as a directory onto the container PATH.
 from intervals import merged_length
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 
 def parse_args():
@@ -49,6 +53,7 @@ def parse_args():
                    help="minimum merged aligned bases")
     p.add_argument("--stats", default="",
                    help="optional JSON path for selection counts")
+    logs.add_arguments(p)
     return p.parse_args()
 
 
@@ -92,6 +97,10 @@ def select(alignments: dict, min_frac: float, min_bp: int) -> list:
 
 def main():
     args = parse_args()
+    logs.configure('recruit_filter', args.sample_id, args.log_file)
+    LOG.info('Started: %s', logs.fields(
+        paf=args.paf, min_aligned_frac=args.min_aligned_frac,
+        min_aligned_bp=args.min_aligned_bp))
     alignments = read_alignments(Path(args.paf))
     keep = select(alignments, args.min_aligned_frac, args.min_aligned_bp)
 
@@ -102,13 +111,6 @@ def main():
         if handle is not sys.stdout:
             handle.close()
 
-    print(
-        f"[recruit_filter] {len(keep)} of {len(alignments)} aligned reads "
-        f"recruited (min_aligned_frac={args.min_aligned_frac}, "
-        f"min_aligned_bp={args.min_aligned_bp})",
-        file=sys.stderr,
-    )
-
     if args.stats:
         import json
         Path(args.stats).write_text(json.dumps({
@@ -117,6 +119,10 @@ def main():
             'min_aligned_frac': args.min_aligned_frac,
             'min_aligned_bp': args.min_aligned_bp,
         }, indent=2) + "\n")
+
+    LOG.info(
+        'Finished: %d of %d aligned reads recruited',
+        len(keep), len(alignments))
 
 
 if __name__ == "__main__":  # pragma: no cover

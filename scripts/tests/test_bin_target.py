@@ -33,13 +33,11 @@ Cases:
 """
 
 import importlib.util
-import io
 import json
 import random
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
 from pathlib import Path
 
 BIN_DIR = Path(__file__).resolve().parents[2] / "bin"
@@ -632,12 +630,10 @@ class TestLoadPanels(unittest.TestCase):
     def test_case12_missing_sibling_warns_and_continues(self):
         """Older bundle without plant_pt.mmi → warn, do not fail."""
         self._write_panel("plant_mt", REF_MT)
-        err = io.StringIO()
-        with redirect_stderr(err):
+        with self.assertLogs(level="WARNING") as log:
             aligners, scored = bt.load_panels(self.ref_dir, "plant_mt")
         self.assertEqual(scored, [])
-        self.assertIn("WARNING", err.getvalue())
-        self.assertIn("plant_pt.mmi", err.getvalue())
+        self.assertIn("plant_pt.mmi", log.output[0])
 
         # Selection still works — the declared panel alone.
         seq = REF_MT[:3000]
@@ -652,12 +648,11 @@ class TestLoadPanels(unittest.TestCase):
         """A present but corrupt sibling index degrades gracefully."""
         self._write_panel("plant_mt", REF_MT)
         (self.ref_dir / "plant_pt.mmi").write_bytes(b"\x00not-an-index")
-        err = io.StringIO()
-        with redirect_stderr(err):
+        with self.assertLogs(level="WARNING") as log:
             aligners, scored = bt.load_panels(self.ref_dir, "plant_mt")
         self.assertEqual(scored, [])
         self.assertEqual(list(aligners), ["plant_mt"])
-        self.assertIn("WARNING", err.getvalue())
+        self.assertIn("plant_pt.mmi", log.output[0])
 
     def test_missing_declared_panel_is_fatal(self):
         with self.assertRaises(SystemExit):

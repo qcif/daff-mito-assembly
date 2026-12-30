@@ -22,6 +22,7 @@ scored, the winning panel, and how circularity was determined.
 
 import argparse
 import json
+import logging
 import shutil
 import sys
 from pathlib import Path
@@ -33,7 +34,9 @@ from Bio.Seq import Seq
 # Sibling module in bin/, staged as a directory onto the container PATH
 # — the same mechanism the plastid_canonicalise import below relies on.
 from intervals import merge_intervals
+from src import logs
 
+LOG = logging.getLogger(__name__)
 
 # Sibling organelle panels scored alongside the declared panel, per
 # spec §3.7.1. Plant samples carry both organelles; RECRUIT's positive
@@ -73,12 +76,16 @@ def parse_assembly_info(path: Path) -> dict:
     Returns {contig_id: {length, coverage, flye_circular}}.
     """
     result = {}
+    skipped = logs.SkippedRecords(path)
     with open(path) as fh:
-        for line in fh:
-            if line.startswith('#'):
+        for line_no, line in enumerate(fh, 1):
+            if line.startswith('#') or not line.strip():
                 continue
             parts = line.rstrip('\n').split('\t')
             if len(parts) < 3:
+                skipped.add(line_no, (
+                    f'expected at least 3 columns, got {len(parts)}; the '
+                    'contig is not considered'))
                 continue
             circ = parts[3].strip() if len(parts) > 3 else ''
             result[parts[0]] = {
@@ -86,6 +93,7 @@ def parse_assembly_info(path: Path) -> dict:
                 'coverage': float(parts[2]),
                 'flye_circular': circ.upper() == FLYE_CIRC_YES,
             }
+    skipped.finish()
     return result
 
 
@@ -200,14 +208,14 @@ def load_panels(
     Load the declared panel plus its sibling panel(s) from the bundle.
 
     Returns (aligners, sibling_panels_scored). A missing sibling index
-    warns to stderr and is skipped rather than failing the sample
+    logs a warning and is skipped rather than failing the sample
     (CONSTITUTION principle 8). A missing declared index is fatal.
     """
     declared_mmi = ref_dir / f'{assembly_target}.mmi'
     declared = load_panel(declared_mmi)
     if declared is None:
-        raise SystemExit(
-            f'ERROR: failed to load declared panel {declared_mmi}')
+        LOG.error('Failed to load the declared panel %s', declared_mmi)
+        raise SystemExit(1)
 
     aligners = {assembly_target: declared}
     scored = []
@@ -215,12 +223,10 @@ def load_panels(
         mmi = ref_dir / f'{sibling}.mmi'
         aligner = load_panel(mmi)
         if aligner is None:
-            print(
-                f'WARNING: sibling panel {mmi} is missing or unreadable'
-                ' — sibling-organelle discrimination is disabled for'
-                f' {assembly_target}',
-                file=sys.stderr,
-            )
+            LOG.warning(
+                'Sibling panel %s is missing or unreadable: contigs of the '
+                'sibling organelle cannot be told apart from %s',
+                mmi, assembly_target)
             continue
         aligners[sibling] = aligner
         scored.append(sibling)
@@ -391,6 +397,32 @@ def write_secondaries(path: Path, rows: list, panels: list) -> None:
             fh.write('\t'.join(str(values[c]) for c in header) + '\n')
 
 
+def log_selection(rows: list, primaries: list, carryover: dict) -> None:
+    """Log how the contigs were classified and which were selected."""
+    counts = {}
+    for row in rows:
+        name = row['classification']
+        counts[name] = counts.get(name, 0) + 1
+    LOG.info(
+        'Contigs per classification: %s', logs.fields(**counts) or 'none')
+    for row in primaries:
+        LOG.info('Selected %s: %s', row['contig_id'], logs.fields(
+            length_bp=row['length_bp'], coverage=row['coverage'],
+            identity_pct=row['ref_identity_pct'],
+            aligned_frac=row['aligned_frac'], circular=row['circular'],
+            circular_method=row['circular_method'],
+            low_coverage=row['low_coverage_candidate']))
+    if not primaries:
+        LOG.info('No contig met the target criteria: target.fasta is empty')
+    if carryover['sibling_carryover_warning']:
+        LOG.warning(
+            '%.1f%% of assembled bases belong to the sibling organelle '
+            '(limit %.1f%%): the coverage estimate probably over-stated '
+            'target depth',
+            100 * carryover['sibling_organelle_fraction'],
+            100 * carryover['sibling_warn_fraction'])
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--assembly', type=Path, required=True)
@@ -419,7 +451,9 @@ def main() -> int:
     p.add_argument('--out-target', type=Path, required=True)
     p.add_argument('--out-secondaries', type=Path, required=True)
     p.add_argument('--out-metadata', type=Path, required=True)
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure('bin_target', args.sample_id, args.log_file)
 
     tables = [int(t) for t in args.genetic_codes.split(',')]
     thresholds = {
@@ -431,21 +465,30 @@ def main() -> int:
         'sibling_warn_fraction': args.sibling_warn_fraction,
     }
 
+    LOG.info('Started: %s', logs.fields(
+        assembly=args.assembly, assembly_target=args.assembly_target,
+        genetic_codes=args.genetic_codes, **thresholds))
+
     info = parse_assembly_info(args.assembly_info)
     sequences = {
         r.id: str(r.seq)
         for r in SeqIO.parse(args.assembly, 'fasta')
     }
 
+    LOG.info('Loading reference panels from %s', args.ref_dir)
     aligners, sibling_panels_scored = load_panels(
         args.ref_dir, args.assembly_target)
     panels_scored = [args.assembly_target] + sibling_panels_scored
 
+    LOG.info(
+        'Aligning %d contig(s) to %s', len(info), ', '.join(panels_scored))
     rows = classify_contigs(
         info, sequences, aligners, args.assembly_target, tables,
         thresholds)
     primaries, secondaries = select_primary(
         rows, args.assembly_target, thresholds)
+    carryover = sibling_organelle_summary(rows, args.sibling_warn_fraction)
+    log_selection(rows, primaries, carryover)
 
     with open(args.out_target, 'w') as fh:
         for row in primaries:
@@ -472,8 +515,7 @@ def main() -> int:
         'n_target_selected': len(primaries),
         'contigs_selected': [r['contig_id'] for r in primaries],
         'target_source': TARGET_SOURCE_C3,
-        'sibling_carryover': sibling_organelle_summary(
-            rows, args.sibling_warn_fraction),
+        'sibling_carryover': carryover,
         'contigs': [
             {c: row[c] for c in audit_cols}
             for row in primaries + secondaries
@@ -511,7 +553,14 @@ def main() -> int:
         if canonical and not substitute:
             canonicalisation['substitution_withheld_reason'] = (
                 SUBSTITUTION_WITHHELD_NO_SELECTION)
+            LOG.warning(
+                'The graph resolves to a canonical plastome, but no contig '
+                'was selected as plant_pt: the rebuilt sequence is not used')
         metadata['plastid_canonicalisation'] = canonicalisation
+        LOG.info('Plastid canonicalisation: %s', logs.fields(
+            branch=result.branch, edge_count=result.edge_count,
+            reason=result.non_canonical_reason,
+            substitution_applied=substitute))
 
         if substitute:
             shutil.copyfile(iso_dir / 'path1.fasta', args.out_target)
@@ -529,6 +578,9 @@ def main() -> int:
         }
 
     args.out_metadata.write_text(json.dumps(metadata, indent=2))
+    LOG.info('Finished: %s', logs.fields(
+        contigs=len(rows), selected=len(primaries),
+        target_source=metadata['target_source']))
     return 0
 
 

@@ -326,7 +326,7 @@ class RunAnnotateTests(unittest.TestCase):
              ("edge_3", "#000003")], csv)
         info = _write(self.tmp, "assembly_info.txt", ASSEMBLY_INFO)
         out = self.tmp / "graph.svg"
-        ags.run_annotate(svg, csv, info, out, "SAMPLE01")
+        ags.run_annotate(svg, csv, info, out)
         self.assertIn('data-node="edge_1"', out.read_text())
 
     def test_xml_prolog_stripped_from_output(self):
@@ -337,7 +337,7 @@ class RunAnnotateTests(unittest.TestCase):
         csv = self.tmp / "sentinels.csv"
         ags.write_sentinel_csv([("edge_1", "#000001")], csv)
         out = self.tmp / "graph.svg"
-        ags.run_annotate(svg, csv, None, out, "SAMPLE01")
+        ags.run_annotate(svg, csv, None, out)
         result = out.read_text()
         self.assertNotIn('<?xml', result)
         self.assertTrue(result.startswith('<svg'))
@@ -347,7 +347,7 @@ class RunAnnotateTests(unittest.TestCase):
         csv = self.tmp / "sentinels.csv"
         ags.write_sentinel_csv([("edge_1", "#000001")], csv)
         out = self.tmp / "graph.svg"
-        ags.run_annotate(svg, csv, None, out, "SAMPLE01")
+        ags.run_annotate(svg, csv, None, out)
         self.assertEqual(out.read_text(), "")
 
 
@@ -541,7 +541,7 @@ class RunAnnotateBinMetadataTests(unittest.TestCase):
     def test_bin_metadata_omitted_is_all_neutral(self):
         out = self.tmp / "graph.svg"
         ags.run_annotate(
-            self.svg, self.csv, self.info, out, "SAMPLE01")
+            self.svg, self.csv, self.info, out)
         result = out.read_text()
         self.assertIn(f'fill="{ags.DISPLAY_COLOUR}"', result)
         self.assertNotIn('data-bucket=', result)
@@ -550,14 +550,14 @@ class RunAnnotateBinMetadataTests(unittest.TestCase):
         meta = _write(self.tmp, "bin_metadata.json", BIN_METADATA_JSON)
         out = self.tmp / "graph.svg"
         ags.run_annotate(
-            self.svg, self.csv, self.info, out, "SAMPLE01", meta)
+            self.svg, self.csv, self.info, out, meta)
         result = out.read_text()
         self.assertIn('data-bucket="target"', result)
 
     def test_bin_metadata_missing_file_degrades(self):
         out = self.tmp / "graph.svg"
         ags.run_annotate(
-            self.svg, self.csv, self.info, out, "SAMPLE01",
+            self.svg, self.csv, self.info, out,
             self.tmp / "absent.json")
         result = out.read_text()
         self.assertNotIn('data-bucket=', result)
@@ -566,14 +566,14 @@ class RunAnnotateBinMetadataTests(unittest.TestCase):
         meta = _write(self.tmp, "bin_metadata.json", "")
         out = self.tmp / "graph.svg"
         ags.run_annotate(
-            self.svg, self.csv, self.info, out, "SAMPLE01", meta)
+            self.svg, self.csv, self.info, out, meta)
         self.assertNotIn('data-bucket=', out.read_text())
 
     def test_bin_metadata_malformed_json_degrades(self):
         meta = _write(self.tmp, "bin_metadata.json", "{not json")
         out = self.tmp / "graph.svg"
         ags.run_annotate(
-            self.svg, self.csv, self.info, out, "SAMPLE01", meta)
+            self.svg, self.csv, self.info, out, meta)
         self.assertNotIn('data-bucket=', out.read_text())
 
     def test_main_with_bin_metadata_flag(self):

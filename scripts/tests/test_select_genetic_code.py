@@ -19,9 +19,7 @@ Plus direct branch coverage of gene_from_target / parse_attrs /
 parse_best_scores per CONSTITUTION rule 14.
 """
 
-import contextlib
 import importlib.util
-import io
 import json
 import sys
 import tempfile
@@ -34,6 +32,7 @@ MODULE_PATH = (
 _spec = importlib.util.spec_from_file_location(
     "select_genetic_code", MODULE_PATH
 )
+sys.path.insert(0, str(MODULE_PATH.parent))
 sgc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sgc)
 
@@ -140,36 +139,34 @@ class SelectGeneticCodeTests(unittest.TestCase):
     # -- 6. malformed input -------------------------------------------------
 
     def test_wrong_column_count_skipped(self):
-        stderr = io.StringIO()
         path = write_gff(self.tmp, "cds.bad.gff", [
             "ctg1\tminiprot\tmRNA\t1\t300",  # too few columns
             mrna_line("ctg1", 1, 300, 400, "COX1"),
         ])
-        with contextlib.redirect_stderr(stderr):
+        with self.assertLogs(level="WARNING") as log:
             scores = sgc.parse_best_scores(path)
+        self.assertIn("expected 9 columns, got 5", log.output[0])
         self.assertEqual(scores, {"COX1": 400.0})
 
     def test_non_numeric_score_skipped_with_warning(self):
-        stderr = io.StringIO()
         path = write_gff(self.tmp, "cds.badscore.gff", [
             "ctg1\tminiprot\tmRNA\t1\t300\tNOTANUM\t+\t.\t"
             "ID=MP1;Target=NC_1_COX1 1 100",
             mrna_line("ctg1", 1, 300, 400, "COX2"),
         ])
-        with contextlib.redirect_stderr(stderr):
+        with self.assertLogs(level="WARNING") as log:
             scores = sgc.parse_best_scores(path)
-        self.assertIn("non-numeric score", stderr.getvalue())
+        self.assertIn("non-numeric score", log.output[0])
         self.assertEqual(scores, {"COX2": 400.0})
 
     def test_missing_target_skipped_with_warning(self):
-        stderr = io.StringIO()
         path = write_gff(self.tmp, "cds.notarget.gff", [
             "ctg1\tminiprot\tmRNA\t1\t300\t400\t+\t.\tID=MP1",
             mrna_line("ctg1", 1, 300, 400, "COX2"),
         ])
-        with contextlib.redirect_stderr(stderr):
+        with self.assertLogs(level="WARNING") as log:
             scores = sgc.parse_best_scores(path)
-        self.assertIn("no Target attribute", stderr.getvalue())
+        self.assertIn("no Target attribute", log.output[0])
         self.assertEqual(scores, {"COX2": 400.0})
 
     def test_non_mrna_rows_ignored(self):

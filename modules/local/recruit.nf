@@ -14,8 +14,11 @@
 process RECRUIT {
     tag          "${meta.sample_id}"
     label        'process_medium'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/recruit",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(reads)
@@ -24,6 +27,7 @@ process RECRUIT {
     output:
     tuple val(meta), path("${meta.sample_id}.recruited.fastq.gz"), emit: reads
     tuple val(meta), path("recruit_stats.json"), emit: stats
+    path "logs/RECRUIT.log", emit: log
 
     script:
     def th = params.recruit_thresholds[meta.assembly_target]
@@ -33,6 +37,8 @@ process RECRUIT {
         > hits.paf
 
     recruit_filter.py \\
+        --log-file logs/RECRUIT.log \\
+        --sample-id ${meta.sample_id} \\
         --paf hits.paf \\
         --min-aligned-frac ${th.min_aligned_frac} \\
         --min-aligned-bp ${th.min_aligned_bp} \\
@@ -45,6 +51,8 @@ process RECRUIT {
 
     stub:
     """
+    mkdir -p logs
+    touch logs/RECRUIT.log
     touch ${meta.sample_id}.recruited.fastq.gz recruit_stats.json
     """
 }

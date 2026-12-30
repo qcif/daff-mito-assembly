@@ -36,6 +36,7 @@ them without failing the run.
 
 import argparse
 import json
+import logging
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,9 @@ from pathlib import Path
 
 # Sibling module in bin/, staged as a directory onto the container PATH.
 from intervals import merge_intervals
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 # Sibling organelle panels scored alongside the declared panel. Mirrors
 # SIBLING_PANELS in bin_target.py (C3) — the two stages must agree on
@@ -64,13 +68,26 @@ CONFIG_READ = 'read'
 
 MINIMAP2_PRESET = 'map-ont'
 
+# Lines of a failed tool's stderr to include in the log.
+STDERR_TAIL_LINES = 5
+
+
+def stderr_tail(exc: subprocess.CalledProcessError) -> str:
+    """The last lines a failed tool wrote to stderr, on one line."""
+    lines = (exc.stderr or '').strip().splitlines()
+    return ' | '.join(lines[-STDERR_TAIL_LINES:]) or 'no error output'
+
 
 def total_bases(fastq: Path) -> int:
     """Sum of read lengths via `seqkit stats -T` (tab-delimited)."""
-    out = subprocess.run(
-        ["seqkit", "stats", "-T", str(fastq)],
-        capture_output=True, text=True, check=True,
-    ).stdout.splitlines()
+    try:
+        out = subprocess.run(
+            ["seqkit", "stats", "-T", str(fastq)],
+            capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+    except subprocess.CalledProcessError as exc:
+        LOG.error('seqkit stats failed on %s: %s', fastq, stderr_tail(exc))
+        raise
     # Header + one data row; column 5 is "sum_len".
     header, row = out[0].split("\t"), out[1].split("\t")
     return int(row[header.index("sum_len")])
@@ -89,11 +106,13 @@ def map_to_panel(
     block for that read — the same merged-interval metric C3 applies to
     contigs (spec §3.7.2), so the two stages classify on like for like.
     """
+    LOG.info('Mapping reads to %s', mmi.name)
     with open(paf, 'w') as fh:
         subprocess.run(
             ["minimap2", "-x", MINIMAP2_PRESET, "-t", str(threads),
              str(mmi), str(reads)],
-            stdout=fh, stderr=subprocess.DEVNULL, check=True,
+            stdout=fh, stderr=subprocess.PIPE, text=True,
+            errors='replace', check=True,
         )
 
     lengths = {}
@@ -198,12 +217,10 @@ def score_panels(
     required = [assembly_target] + siblings
     missing = [p for p in required if not (ref_dir / f'{p}.mmi').exists()]
     if missing:
-        print(
-            f'WARNING: reference panels {missing} missing from {ref_dir}'
-            ' — coverage is estimated from all recruited bases and may'
-            f' over-state {assembly_target} depth',
-            file=sys.stderr,
-        )
+        LOG.warning(
+            'Reference panels %s missing from %s: coverage is estimated from '
+            'all recruited bases and may over-state %s depth',
+            missing, ref_dir, assembly_target)
         return [], {}
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -216,12 +233,10 @@ def score_panels(
                 for panel in required
             }
         except subprocess.CalledProcessError as exc:
-            print(
-                f'WARNING: minimap2 failed ({exc}) — coverage is'
-                ' estimated from all recruited bases and may over-state'
-                f' {assembly_target} depth',
-                file=sys.stderr,
-            )
+            LOG.warning(
+                'minimap2 failed with exit code %s (%s): coverage is '
+                'estimated from all recruited bases and may over-state %s '
+                'depth', exc.returncode, stderr_tail(exc), assembly_target)
             return [], {}
 
     return siblings, split_by_panel(panel_hits, assembly_target)
@@ -253,9 +268,17 @@ def main() -> int:
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--threads", type=int, default=1)
     p.add_argument("--out-fastq", type=Path, required=True)
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure('coverage_gate', args.sample_id, args.log_file)
+    LOG.info('Started: %s', logs.fields(
+        reads=args.reads, assembly_target=args.assembly_target,
+        basis=args.basis, nominal_size=args.nominal_size,
+        hard_min_cov=args.hard_min_cov, warn_cov=args.warn_cov,
+        max_cov=args.max_cov))
 
     bases = total_bases(args.reads)
+    LOG.info('Recruited bases: %d', bases)
     siblings_scored, split = score_panels(
         args.reads, args.ref_dir, args.assembly_target, args.threads)
     basis = choose_basis(args.basis, siblings_scored, split)
@@ -272,6 +295,10 @@ def main() -> int:
         for name, n in bases_by_basis.items()
     }
     est = estimates[basis]
+    LOG.info('Estimated coverage: %s', logs.fields(**{
+        name: 'not_measured' if cov is None else f'{cov:.2f}x'
+        for name, cov in estimates.items()}))
+    LOG.info('Coverage basis used: %s (%.2fx)', basis, est)
 
     status = {
         "sample_id": args.sample_id,
@@ -317,6 +344,9 @@ def main() -> int:
         write_passthrough(args.out_fastq, args.reads)
     elif est > args.max_cov:
         frac = args.max_cov / est
+        LOG.info(
+            'Subsampling to %dx: %s', args.max_cov,
+            logs.fields(fraction=round(frac, 4), seed=args.seed))
         subprocess.run(
             ["bash", "-o", "pipefail", "-c",
              f"seqtk sample -s {args.seed} {args.reads} {frac} "
@@ -336,6 +366,10 @@ def main() -> int:
 
     Path("sample_status.json").write_text(json.dumps(status, indent=2))
     Path("coverage.json").write_text(json.dumps(coverage, indent=2))
+    LOG.info('Finished: %s', logs.fields(
+        status=status["status"], estimated_cov=f'{est:.2f}x',
+        subsampled=coverage["subsampled"],
+        post_subsample_cov=f'{coverage["post_subsample_cov"]}x'))
     return 0
 
 
