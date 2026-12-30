@@ -6,5 +6,5 @@
     'warning': 'bg-warning text-dark',
     'info': 'bg-info text-dark',
 }.get(context, 'bg-secondary text-white') -%}
-<span class="badge {{ css }}"{% if title %} title="{{ title }}"{% endif %}>{{ text }}</span>
+<span class="badge {{ css }}"{% if title %} data-bs-toggle="tooltip" title="{{ title }}"{% endif %}>{{ text }}</span>
 {%- endmacro %}

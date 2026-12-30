@@ -459,6 +459,102 @@ class TestPartialMarker(unittest.TestCase):
         self.assertFalse(run_report_mod._is_partial({}))
 
 
+LONG = {
+    **COMPLETE, "size_findings": ["target_long"],
+    "target_length_bp": 33905, "expected_min_bp": 15000,
+    "expected_max_bp": 20000,
+}
+
+
+def rotation(status, **contig):
+    return {"status": "rotated", "anchors": ["COX1"], "contigs": [{
+        "contig_id": "contig_1", "anchor_gene": "COX1",
+        "input_length_bp": 33905, "length_bp": 16951,
+        "tandem": {
+            "status": status, "copies": 2, "period_bp": 16951,
+            "support": 0.77, "params": {"kmer": 31},
+        },
+        **contig,
+    }]}
+
+
+def render_rows(*rows):
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "run-report.html"
+        run_report_mod.render(
+            {"sample_count": len(rows), "samples": list(rows),
+             "status_breakdown": {}},
+            TEMPLATE_DIR, STATIC_DIR, out)
+        return out.read_text()
+
+
+class TestFindingPills(unittest.TestCase):
+    """The long / collapsed / unresolved pills beside the status."""
+
+    def _html(self, **overrides):
+        return render_rows(run_report.sample_row(
+            "S1", base_metadata("S1", "ok", **overrides)))
+
+    def test_long(self):
+        html = self._html(recovery=LONG)
+        self.assertEqual(html.count('long-target-pill"'), 1)
+        self.assertIn("33,905 bp, longer than the expected 15–20 kb", html)
+        self.assertNotIn('partial-recovery-pill"', html)
+
+    def test_collapsed(self):
+        html = self._html(rotation=rotation("collapsed"))
+        self.assertIn('text-bg-info collapsed-pill"', html)
+        self.assertIn("2 tandem copies of the genome (33,905 bp)", html)
+        self.assertIn("One copy was kept (16,951 bp)", html)
+        self.assertNotIn('unresolved-pill"', html)
+
+    def test_unresolved(self):
+        html = self._html(rotation=rotation("unresolved"))
+        self.assertIn('text-bg-warning unresolved-pill"', html)
+        self.assertIn("period 16,951 bp", html)
+        self.assertNotIn('collapsed-pill"', html)
+
+    def test_no_pills_when_nothing_found(self):
+        for extra in (
+            {},  # metadata.json from before these fields existed
+            {"recovery": COMPLETE},
+            {"rotation": rotation("single")},
+            {"rotation": rotation(None, tandem=None)},
+            {"rotation": None},
+        ):
+            html = self._html(**extra)
+            for pill in ("long-target", "collapsed", "unresolved"):
+                self.assertNotIn(f'{pill}-pill"', html, msg=extra)
+
+    def test_older_real_metadata_renders(self):
+        metadata = json.loads((
+            Path(__file__).parent / "fixtures" / "INT-ANIMAL-01.metadata.json"
+        ).read_text())
+        html = render_rows(run_report.sample_row("INT-ANIMAL-01", metadata))
+        self.assertIn("INT-ANIMAL-01/report.html", html)
+        self.assertNotIn('long-target-pill"', html)
+
+    def test_rotation_passes_manifest_schema(self):
+        import jsonschema
+        row = run_report.sample_row("S1", base_metadata(
+            "S1", "ok", rotation=rotation("collapsed")))
+        jsonschema.validate(row, SCHEMA["properties"]["samples"]["items"])
+        self.assertIsNone(run_report.sample_row("S2", None)["rotation"])
+
+
+class TestErrorLogLink(unittest.TestCase):
+    def test_error_row_links_folder_and_names_pattern(self):
+        html = render_rows(run_report.sample_row("CRASHED1", None))
+        self.assertIn('<a href="errors/">', html)
+        self.assertIn("errors/&lt;PROCESS&gt;/CRASHED1.err", html)
+
+    def test_other_rows_have_no_link(self):
+        html = render_rows(*(
+            run_report.sample_row(status, base_metadata(status, status))
+            for status in ("ok", "fail", "invalid_input")))
+        self.assertNotIn('href="errors/"', html)
+
+
 class TestLoadBundles(unittest.TestCase):
 
     def test_skips_bundle_with_no_sample_id(self):

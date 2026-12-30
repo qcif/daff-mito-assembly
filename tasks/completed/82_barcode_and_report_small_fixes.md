@@ -6,7 +6,7 @@ collected from tasks/todo.md. Touches C5 (`bin/validate_barcodes.py`),
 (`bin/collate.py`), the run report (`bin/run_report.py`,
 `bin/report/run_report.py`), the metadata schema and specs §2, §6a.
 
-**Status:** not started. **Precondition:** none. Each part can be a
+**Status:** complete (2026-12-30). **Precondition:** none. Each part can be a
 separate commit; land them in one branch.
 
 ## Overview
@@ -160,4 +160,56 @@ Passes with the new param.
 
 ## Outcomes
 
-_(fill in on completion)_
+All five fixes are in. No change to any status, coordinate or barcode
+sequence.
+
+### Decisions
+
+- **Frame flag:** two columns, `frame_ok` and `frame_warning`
+  (`length_not_multiple_of_3`), at the end of `validation.tsv`. The warning
+  has its own column because `reason` is already used on `partial` rows. In
+  `coords.gff`, `frame_ok` is on `pass` rows and on the derived row of a
+  `partial`; a `partial`'s source row stays verbatim. The report badge is
+  info style and shows on `partial` rows too.
+- **Size finding:** `recovery.size_findings` plus `recovery.max_size_tested`
+  (`false` for `plant_mt`). The length and bound were already in `recovery`.
+  `recovery` is null for `no_barcode`, so an over-long target there gets no
+  finding. The Outcome line still reads "Clean recovery" for a complete but
+  over-long target, because completeness is unchanged.
+- **Run manifest:** each sample row now carries `rotation` verbatim, as it
+  does `recovery`, to supply the tandem pills.
+- **Bare-params lint:** no change needed. The new param is read in a `def`,
+  which the lint does not check.
+
+### Follow-up requests after review
+
+- Badges with a tooltip (`frame`, `partial` and the gene cross-check badges)
+  now use the Bootstrap tooltip, set in the shared `render_badge` macro.
+- The Barcodes tab shows the genetic code as a badge with the NCBI table
+  number, and the full name in its tooltip. The Validation tab still shows
+  the name.
+
+### Fixture barcodes carrying the frame flag
+
+16 of 18 recovered barcodes:
+
+| Fixture | Flagged | Not flagged |
+|---|---|---|
+| `INT-ANIMAL-01` | 6 of 6 | - |
+| `INT-PLANT-01-pt` | 6 of 6 | - |
+| `INT-PLANT-01-mt` | 4 of 6 | `cob`, one `nad1` copy |
+
+All 16 have frameshifts in their miniprot alignment, so the flags are real.
+The test misses indels that cancel out: `cob` has six frameshifts but a
+length divisible by 3. Follow-up added to tasks/todo.md.
+
+### Testing
+
+- 1,143 unit tests pass at 100 % branch coverage; flake8 clean.
+- Stub run passes, and so does the run with an injected `FILTLONG` failure,
+  whose `error` row shows the log link.
+- Integration: 84 tasks, none failed. 162 assertions pass. The four schema
+  assertions could not run on the host (no `jsonschema`); the same files
+  validate in the `daff-wf5-scripts:test` container.
+- No fixture is over-long or tandem-collapsed, so the `long`, `collapsed`
+  and `unresolved` pills are covered by unit tests only.

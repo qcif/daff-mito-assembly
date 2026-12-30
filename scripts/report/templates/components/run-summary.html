@@ -37,6 +37,15 @@
       <td>{{ sample.gate_status or '-' }}</td>
       <td>{{ sample.status_label }}
         {% if sample.is_partial %}<span class="badge text-bg-info partial-recovery-pill" title="{{ sample.sample_status_reason }}">partial</span>{% endif %}
+        {% if sample.long_title %}<span class="badge text-bg-info long-target-pill" title="{{ sample.long_title|e }}">long</span>{% endif %}
+        {% for pill in sample.tandem_pills %}<span class="badge text-bg-{{ pill.severity }} {{ pill.label }}-pill" title="{{ pill.title|e }}">{{ pill.label }}</span>
+        {% endfor %}
+        {% if sample.errors_dir %}
+        <div class="small error-logs">
+          Task logs: <a href="{{ sample.errors_dir }}">{{ sample.errors_dir }}</a>.
+          Look for <code>{{ sample.error_log_pattern|e }}</code>
+        </div>
+        {% endif %}
       </td>
       <td>{{ sample.coverage_text }}</td>
       <td>{{ sample.top_hit_text }}</td>

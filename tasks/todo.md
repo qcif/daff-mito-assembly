@@ -106,10 +106,7 @@ sections are unscheduled backlog.
      internal-stop check already tests intactness independently.
      Consider gating on **query coverage** instead of, or alongside,
      identity — it cleanly separated real-but-distant (0.85–0.99) from
-     everything else on both fixtures. `--min-identity` is currently
-     hard-coded to 60 in `modules/local/extract_barcodes.nf`; it should
-     become a `nextflow.config` param (per-target, likely per-gene)
-     before any sweep.
+     everything else on both fixtures.
 
      **(task 48)** This item's premise was argued on identities
      measured against a 10-rep pan-metazoan panel and must be
@@ -167,6 +164,11 @@ sections are unscheduled backlog.
   Integration fixtures item above), so this has never been exercised
   against a real intron. Revisit if/when a `plant_mt` fixture that
   reaches this stage lands.
+
+- (task 82, 2026-12-30) **`frame_ok` misses indels that cancel out.** It
+  only tests length, so `cob` on `INT-PLANT-01-mt` reads `true` with six
+  frameshifts in its miniprot alignment. Counting the frameshift ops
+  (`F` / `G`) in the hit's CIGAR would catch these.
 
 ### Annotation (`ANNOTATE` / C8)
 

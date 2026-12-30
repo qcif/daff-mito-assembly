@@ -2430,9 +2430,12 @@ class TestGeneticCodeNames(unittest.TestCase):
         metadata["annotation"]["genetic_code_annotate"] = 5
         metadata["annotation"]["genetic_code_cds"] = 11
         html = _render(metadata)
-        self.assertIn("Invertebrate mitochondrial", html)
-        self.assertIn("Bacterial, archaeal and plant plastid", html)
-        self.assertNotIn(">5<", html)
+        self.assertIn(
+            '<span title="NCBI translation table 5">'
+            'Invertebrate mitochondrial</span>', html)
+        self.assertIn(
+            '<span title="NCBI translation table 11">'
+            'Bacterial, archaeal and plant plastid</span>', html)
 
     def test_applied_in_barcodes_tab(self):
         metadata = base_metadata("ok")
@@ -2909,10 +2912,10 @@ class TestRecoveryFindings(unittest.TestCase):
             "Organelle target length", self._by_label(base_metadata("ok")))
 
     def test_open_ended_and_unknown_range_text(self):
-        self.assertEqual(report_mod._expected_range_text(
+        self.assertEqual(report_mod.expected_range_text(
             {"expected_min_bp": 200000, "expected_max_bp": None}),
             "≥ 200 kb")
-        self.assertEqual(report_mod._expected_range_text(
+        self.assertEqual(report_mod.expected_range_text(
             {"expected_min_bp": None}), "unknown")
 
     def test_warnings_mirror_tabs(self):
@@ -2929,3 +2932,82 @@ class TestRecoveryFindings(unittest.TestCase):
         html = _render(base_metadata("ok", recovery=self.PARTIAL))
         self.assertNotIn("Clean recovery.", html)
         self.assertIn("Organelle target length", html)
+
+
+class TestLongTarget(unittest.TestCase):
+    LONG = {
+        **TestRecoveryFindings.COMPLETE, "target_length_bp": 33905,
+        "max_size_tested": True, "size_findings": ["target_long"],
+    }
+
+    @staticmethod
+    def _rotation(status):
+        return {"contigs": [{
+            "contig_id": "c1", "tandem": {"status": status, "copies": 2}}]}
+
+    def test_absent_when_not_long_or_older_metadata(self):
+        for recovery in (None, TestRecoveryFindings.COMPLETE):
+            metadata = base_metadata("ok", recovery=recovery)
+            self.assertEqual(report_mod.long_target_text(metadata), "")
+            self.assertNotIn('id="long-target-note"', _render(metadata))
+
+    def test_info_line_on_overview_and_assembly(self):
+        metadata = base_metadata("ok", recovery=self.LONG)
+        text = report_mod.long_target_text(metadata)
+        self.assertIn("33,905 bp, longer than the expected 15–20 kb", text)
+        self.assertNotIn("tandem copies were collapsed", text)
+        self.assertIn(
+            {"severity": "info", "tab": "Assembly", "text": text},
+            report_mod.build_warnings(metadata))
+        findings = {
+            f["label"]: f for f in report_mod.key_findings(metadata)}
+        self.assertEqual(
+            findings["Organelle target length"]["class"], "info")
+        self.assertIn('id="long-target-note"', _render(metadata))
+
+    def test_same_line_mentions_tandem_collapse(self):
+        for status, expected in (("collapsed", True), ("single", False)):
+            text = report_mod.long_target_text(base_metadata(
+                "ok", recovery=self.LONG, rotation=self._rotation(status)))
+            self.assertEqual(
+                "tandem copies were collapsed" in text, expected)
+
+
+class TestBarcodeFrameMarker(unittest.TestCase):
+    def _html(self, **locus):
+        metadata = base_metadata("ok")
+        metadata["barcodes"]["loci"][0].update(locus)
+        return _render(metadata)
+
+    def test_marker_only_when_frame_is_broken(self):
+        self.assertIn(
+            report_mod.BARCODE_FRAME_EXPLANATION,
+            self._html(frame_ok="false"))
+        for locus in ({"frame_ok": "true"}, {}):
+            self.assertNotIn(
+                report_mod.BARCODE_FRAME_EXPLANATION, self._html(**locus))
+
+    def test_marker_uses_bootstrap_tooltip(self):
+        self.assertIn(
+            'data-bs-toggle="tooltip" '
+            f'title="{report_mod.BARCODE_FRAME_EXPLANATION}"',
+            self._html(frame_ok="false"))
+
+
+class TestBarcodeGeneticCodeBadge(unittest.TestCase):
+    def _html(self, table_id):
+        metadata = base_metadata("ok")
+        metadata["barcodes"]["loci"][0]["genetic_code"] = table_id
+        return _render(metadata)
+
+    def test_badge_shows_id_with_name_in_tooltip(self):
+        self.assertIn(
+            '<span class="badge bg-secondary text-white" '
+            'data-bs-toggle="tooltip" title="Invertebrate mitochondrial '
+            '(NCBI translation table 5)">5</span>',
+            self._html("5"))
+
+    def test_no_badge_without_a_table_id(self):
+        for table_id in (None, ""):
+            self.assertNotIn(
+                "(NCBI translation table", self._html(table_id))

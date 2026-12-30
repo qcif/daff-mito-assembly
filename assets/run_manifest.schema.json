@@ -69,6 +69,10 @@
                         "type": ["object", "null"],
                         "description": "metadata.json's recovery block (task 69), passed through verbatim; null when the sample has none."
                     },
+                    "rotation": {
+                        "type": ["object", "null"],
+                        "description": "metadata.json's rotation block, passed through verbatim; its per-contig `tandem` records drive the collapsed / unresolved pills. Null when the stage did not run."
+                    },
                     "gate_status": { "type": ["string", "null"] },
                     "coverage": { "type": ["number", "null"] },
                     "top_blast_hit": { "type": ["object", "null"] },

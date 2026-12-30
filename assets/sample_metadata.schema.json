@@ -41,12 +41,22 @@
                 "expected_max_bp": {"type": ["integer", "null"]},
                 "min_fraction": {"type": ["number", "null"]},
                 "loci_not_found": {"type": "array", "items": {"type": "string"}},
-                "unknown_reason": {"type": ["string", "null"]}
+                "unknown_reason": {"type": ["string", "null"]},
+                "max_size_tested": {
+                    "type": "boolean",
+                    "description": "True when target_length_bp was compared with expected_max_bp. False when the target has no configured maximum (plant_mt) or its length is unreadable; size_findings is then empty because nothing was checked."
+                },
+                "size_findings": {
+                    "type": "array",
+                    "description": "Findings about the target's size that do not affect completeness. target_long: target_length_bp is above expected_max_bp.",
+                    "items": {"type": "string", "enum": ["target_long"]}
+                }
             },
             "required": [
                 "completeness", "reasons", "target_length_bp",
                 "expected_min_bp", "expected_max_bp", "min_fraction",
-                "loci_not_found", "unknown_reason"
+                "loci_not_found", "unknown_reason",
+                "max_size_tested", "size_findings"
             ],
             "additionalProperties": false
         },
@@ -160,7 +170,7 @@
 
         "barcodes": {
             "type": ["object", "null"],
-            "description": "Per-locus outcome from validation.tsv.",
+            "description": "Per-locus outcome from validation.tsv. Each pass or partial locus carries `frame_ok` (`true` / `false`); `false` means its length is not a whole number of codons, named in `frame_warning`.",
             "properties": {
                 "loci": { "type": "array" },
                 "n_passed": { "type": ["integer", "null"] },

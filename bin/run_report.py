@@ -105,6 +105,7 @@ def sample_row(sample_id: str, metadata) -> dict:
                 "pipeline did not reach COLLATE"
             ),
             "recovery": None,
+            "rotation": None,
             "gate_status": None,
             "coverage": None,
             "top_blast_hit": None,
@@ -127,6 +128,7 @@ def sample_row(sample_id: str, metadata) -> dict:
         "sample_status": metadata.get("sample_status"),
         "sample_status_reason": metadata.get("sample_status_reason"),
         "recovery": metadata.get("recovery"),
+        "rotation": metadata.get("rotation"),
         "gate_status": gate.get("status"),
         "coverage": gate.get("estimated_cov"),
         "top_blast_hit": top_hit,

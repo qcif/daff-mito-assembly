@@ -386,6 +386,10 @@
         {% endif %}
       </div>
 
+      {% if assembly_view.long_target %}
+      <p class="alert alert-info small" id="long-target-note">{{ assembly_view.long_target }}</p>
+      {% endif %}
+
       {% if assembly_view.rotation %}
       <div id="rotation-notes">
         {% for line in assembly_view.rotation %}

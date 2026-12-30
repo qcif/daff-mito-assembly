@@ -25,7 +25,7 @@ per-organelle within a single sample.
 | Gene copy number | multi-copy: genes in the inverted repeat appear twice | multi-copy: large repeats, trans-spliced `nad1` | **single-copy** (`params.annotate.animal_mt.single_copy`, §3.9) |
 | Assembly pitfall | inverted repeat collapses or branches ambiguously — canonical quadripartite form not guaranteed (canonicalised post-assembly per §3.6) | metaFlye emits multiple alternative isoforms; no canonical form | should close cleanly as one circle; verify circularity; can close as a tandem duplicate, collapsed by C13 (§3.8) |
 
-The lower bounds of "Typical size" feed `params.expected_target_size` (`min_bp` / `max_bp`, provisional) and the partial-recovery flag: a target shorter than `params.partial_recovery_min_fraction` (default 0.8) of its `min_bp` is a partial recovery (task 69_partial_recovery_flag.md). `plant_mt` has no upper bound (`max_bp` null).
+The lower bounds of "Typical size" feed `params.expected_target_size` (`min_bp` / `max_bp`, provisional) and the partial-recovery flag: a target shorter than `params.partial_recovery_min_fraction` (default 0.8) of its `min_bp` is a partial recovery (task 69_partial_recovery_flag.md). A target longer than `max_bp` gets a `target_long` size finding, which is not a partial recovery. `plant_mt` has no upper bound (`max_bp` null), so it is not tested.
 
 ### 3.2 Per-stage parameter selection
 
