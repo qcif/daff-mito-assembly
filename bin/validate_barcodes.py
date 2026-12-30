@@ -131,6 +131,7 @@ PRIMER_COLUMNS = [
     'gene_overlap',
     'forward_primer', 'forward_start', 'forward_end', 'forward_mismatches',
     'reverse_primer', 'reverse_start', 'reverse_end', 'reverse_mismatches',
+    'weaker_products_ignored',
 ]
 CDS_ONLY_COLUMNS = [
     'identity', 'genetic_code', 'source_start', 'source_end',
@@ -576,7 +577,7 @@ def overlaps_gene(product: dict, features: list, contig_len: int) -> bool:
 
 def primer_tsv_row(
     locus: dict, status: str, reason, best: dict, product: dict = None,
-    gene_overlap: str = '',
+    gene_overlap: str = '', n_weaker: int = 0,
 ) -> dict:
     """validation.tsv row for a primer-defined locus. Without a product,
     the mismatch columns hold the closest site seen for each primer."""
@@ -585,7 +586,7 @@ def primer_tsv_row(
     row.update({
         'gene': locus['gene'], 'status': status, 'reason': reason or '',
         'region': locus['region'], 'method': locus['method'],
-        'gene_overlap': gene_overlap,
+        'gene_overlap': gene_overlap, 'weaker_products_ignored': n_weaker,
     })
     for name in ('forward', 'reverse'):
         row[f'{name}_primer'] = locus[name]['name']
@@ -631,10 +632,11 @@ def primer_coords_lines(locus: dict, product: dict, copy: int) -> list:
 
 
 def extract_primer_locus(
-    locus: dict, contigs: dict, circular_ids: set, gene_features: list,
+    locus: dict, contigs: dict, circular_ids: set, gene_features,
 ) -> tuple:
     """``(tsv_rows, fasta_lines, coords_lines)`` for one primer-defined
-    locus."""
+    locus. ``gene_features`` is None when the locus is named after an RNA
+    gene, which ``cds.gff`` cannot hold."""
     result = amplify(
         contigs, circular_ids, locus['forward']['seq'],
         locus['reverse']['seq'], locus['max_mismatches'],
@@ -647,11 +649,14 @@ def extract_primer_locus(
     tsv_rows, fasta_lines, coords_lines = [], [], []
     region = locus['region'].replace(' ', '_')
     for copy, product in enumerate(result['products'], 1):
-        overlap = overlaps_gene(
-            product, gene_features, len(contigs[product['seqid']]))
+        overlap = NOT_APPLICABLE
+        if gene_features is not None:
+            overlap = 'true' if overlaps_gene(
+                product, gene_features,
+                len(contigs[product['seqid']])) else 'false'
         tsv_rows.append(primer_tsv_row(
             locus, STATUS_FAIL if reason else STATUS_PASS, reason, best,
-            product, 'true' if overlap else 'false'))
+            product, overlap, result['n_weaker']))
         if reason:
             continue
         fasta_lines.extend([
@@ -686,12 +691,14 @@ def run(cds_gff: Path, target_fasta: Path, assembly_target: str,
     fasta_lines = []
     coords_lines = []
 
+    coding = {gene.upper() for gene in gene_set['protein_coding']}
     for locus in loci:
         gene = locus['gene']
         winners = winners_by_gene.get(canonicalise(gene, alias_index), [])
         if locus['method'] == METHOD_PRIMERS:
             rows, fasta, coords = extract_primer_locus(
-                locus, contigs, circular_ids, winners)
+                locus, contigs, circular_ids,
+                winners if gene.upper() in coding else None)
             tsv_rows.extend(rows)
             fasta_lines.extend(fasta)
             coords_lines.extend(coords)

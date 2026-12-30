@@ -1072,83 +1072,101 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
     fi
 done
 
-# The plant_pt psbA barcode is the trnH-psbA spacer: it runs from inside
-# trnH-GUG to inside psbA, with the primers cut off. Asserted against the
-# annotation, never fixed coordinates (rule 19).
-spacer_dir="$OUTDIR/INT-PLANT-01-pt"
-if [[ -s "$spacer_dir/barcodes/INT-PLANT-01-pt.validation.tsv" ]]; then
-    if ! python3 - "$spacer_dir" INT-PLANT-01-pt <<'PY'
+# Primer-defined barcodes: each is labelled as its panel region, has its
+# primers cut off, and sits where it should relative to the annotation,
+# never at fixed coordinates (rule 19).
+for sample in "${ASSEMBLING_SAMPLES[@]}"; do
+    [[ -s "$OUTDIR/$sample/barcodes/${sample}.validation.tsv" ]] || continue
+    if ! python3 - "$OUTDIR/$sample" "$sample" "${SAMPLE_TARGET[$sample]}" <<'PY'
 import csv
 import json
+import re
 import sys
 from pathlib import Path
 
-root, sample = Path(sys.argv[1]), sys.argv[2]
+root, sample, target = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+# Barcode -> the features its two ends must lie in, or (between) the
+# features it must lie between.
+ENDS_IN = {'psbA': ('trnH-GUG', 'psbA'), '12S': ('rrnS', 'rrnS'),
+           '16S': ('rrnL', 'rrnL')}
+BETWEEN = {'trnL': ('trnT-UGU', 'trnF-GAA')}
+
 panel = json.loads(Path('assets/loci.json').read_text())
-locus = next(e for e in panel['plant_pt']
-             if isinstance(e, dict) and e['gene'] == 'psbA')
-tsv = root / 'barcodes' / f'{sample}.validation.tsv'
-with open(tsv) as fh:
-    rows = [r for r in csv.DictReader(fh, delimiter='\t')
-            if r['gene'] == 'psbA']
-
-
-def check(ok, text):
-    if not ok:
-        print(f'FAIL: {sample} {text}')
-        sys.exit(1)
-
-
-check(len(rows) == 1 and rows[0]['status'] == 'pass',
-      f"psbA barcode not recovered once: "
-      f"{[(r['status'], r['reason']) for r in rows]}")
-row = rows[0]
-check((row['region'], row['method']) == (locus['region'], 'primers'),
-      'psbA barcode is not labelled as the primer-defined spacer')
-start, end = int(row['start']), int(row['end'])
-
-genes = {'trnH-GUG': [], 'psbA': []}
+loci = [e for e in panel[target] if isinstance(e, dict)]
+with open(root / 'barcodes' / f'{sample}.validation.tsv') as fh:
+    all_rows = list(csv.DictReader(fh, delimiter='\t'))
+records = [r.partition('\n') for r in
+           (root / 'barcodes.fasta').read_text().split('>')[1:]]
+features = {}
 for line in (root / 'organelle_annotation.gff').read_text().splitlines():
     fields = line.split('\t')
-    if len(fields) != 9 or fields[0] != row['seqid']:
+    if len(fields) != 9 or fields[2] not in ('mRNA', 'tRNA', 'rRNA'):
         continue
-    span = (int(fields[3]), int(fields[4]))
-    if fields[2] == 'tRNA' and 'Name=trnH-GUG' in fields[8]:
-        genes['trnH-GUG'].append(span)
-    if fields[2] == 'mRNA' and '_psbA ' in fields[8]:
-        genes['psbA'].append(span)
-
-
-def in_gene(position, name):
-    return any(a <= position <= b for a, b in genes[name])
-
-
-check((in_gene(start, 'trnH-GUG') and in_gene(end, 'psbA'))
-      or (in_gene(end, 'trnH-GUG') and in_gene(start, 'psbA')),
-      f'spacer {start}-{end} does not run from trnH-GUG to psbA: {genes}')
-check(row['gene_overlap'] == 'true', 'spacer has gene_overlap false')
-
-records = (root / 'barcodes.fasta').read_text().split('>')[1:]
-spacer = [r for r in records if r.startswith('psbA_')]
-check(len(spacer) == 1, f'barcodes.fasta has {len(spacer)} psbA records')
-header, _, seq = spacer[0].partition('\n')
-seq = seq.replace('\n', '')
-check('region=trnH-psbA_spacer method=primers' in header,
-      f'psbA FASTA header does not name the region: {header}')
-check(len(seq) == int(row['length_nt']) == end - start + 1,
-      'spacer length disagrees between barcodes.fasta and validation.tsv')
+    name = (re.search(r'Target=\S+_(\S+) ', fields[8])
+            or re.search(r'(?:^|;)Name=([^;]+)', fields[8]))
+    if name:
+        features.setdefault((fields[0], name[1]), []).append(
+            (int(fields[3]), int(fields[4])))
 complement = str.maketrans('ACGT', 'TGCA')
-primers = [locus['forward']['seq'],
-           locus['reverse']['seq'].translate(complement)[::-1]]
-check(not any(p in seq for p in primers),
-      'spacer sequence still contains a primer')
-print(f'OK:   {sample} psbA barcode is the {len(seq)} nt trnH-psbA spacer,'
-      ' between trnH-GUG and psbA')
+
+
+def problem(locus):
+    gene = locus['gene']
+    rows = [r for r in all_rows if r['gene'] == gene]
+    if len(rows) != 1 or rows[0]['status'] != 'pass':
+        return f"not recovered once: {[(r['status'], r['reason']) for r in rows]}"
+    row = rows[0]
+    if (row['region'], row['method']) != (locus['region'], 'primers'):
+        return 'not labelled as its panel region'
+    if row['gene_overlap'] == 'false':
+        return 'gene_overlap is false'
+    start, end = int(row['start']), int(row['end'])
+
+    def spans(name):
+        return features.get((row['seqid'], name), [])
+
+    def inside(position, name):
+        return any(a <= position <= b for a, b in spans(name))
+
+    if gene in ENDS_IN:
+        one, two = ENDS_IN[gene]
+        placed = ((inside(start, one) and inside(end, two))
+                  or (inside(end, one) and inside(start, two)))
+    else:
+        one, two = BETWEEN[gene]
+        placed = any(min(a[1], b[1]) < start and end < max(a[0], b[0])
+                     for a in spans(one) for b in spans(two))
+    if not placed:
+        return f'{start}-{end} is misplaced: {one} {spans(one)}, {two} {spans(two)}'
+    found = [(h, q.replace('\n', '')) for h, _, q in records
+             if h.startswith(f'{gene}_')]
+    if len(found) != 1:
+        return f'{len(found)} records in barcodes.fasta'
+    header, seq = found[0]
+    if f"region={locus['region'].replace(' ', '_')} method=primers" not in header:
+        return f'FASTA header does not name the region: {header}'
+    if not len(seq) == int(row['length_nt']) == end - start + 1:
+        return 'length disagrees between barcodes.fasta and validation.tsv'
+    if (locus['forward']['seq'] in seq
+            or locus['reverse']['seq'].translate(complement)[::-1] in seq):
+        return 'sequence still contains a primer'
+    print(f"OK:   {sample} {gene} barcode is the {locus['region']},"
+          f' {len(seq)} nt, correctly placed')
+    return None
+
+
+failed = False
+for locus in loci:
+    issue = problem(locus)
+    if issue:
+        failed = True
+        print(f"FAIL: {sample} {locus['gene']} barcode {issue}")
+sys.exit(failed)
 PY
     then
         FAILED=1
     fi
-fi
+done
 
 # ROTATE_TARGET (task 76): animal_mt circular contigs are rotated to start
 # at COX1 on the forward strand; plant_pt plastomes are turned to the
@@ -1693,7 +1711,7 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
 import json, re, sys
 svg = open('$svg').read()
 panel = json.load(open('assets/loci.json')).get('$target', [])
-panel_upper = {(g['gene'] if isinstance(g, dict) else g).upper() for g in panel}
+panel_upper = {(g.get('annotated_as', g['gene']) if isinstance(g, dict) else g).upper() for g in panel}
 labels = re.findall(r'data-barcode-label=\"([^\"]+)\"', svg)
 if not labels:
     print('FAIL: $sample map has no data-barcode-label elements')

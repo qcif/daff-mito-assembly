@@ -65,7 +65,7 @@ from xml.sax.saxutils import escape
 from annotation_gff import (
     exon_components, exons_overlap, parse_annotation_gff,
 )
-from locus_panel import gene_names
+from locus_panel import annotation_names
 
 RING_RADIUS = 200
 FEATURE_RING_WIDTH = 20
@@ -250,11 +250,10 @@ def load_bin_metadata(bin_metadata_path) -> dict:
 
 
 def load_locus_panel(locus_panel_path, assembly_target) -> frozenset:
-    """Upper-cased barcode-panel gene symbols for ``assembly_target``,
+    """Upper-cased annotation names of ``assembly_target``'s barcode genes,
     or an empty set on any failure -- an unreadable panel file or a
     target with no panel entry means no labels, never an empty map or
-    a non-zero exit (task 54 §5.4, mirroring ``validate_barcodes.py``'s
-    own failure isolation)."""
+    a non-zero exit (task 54 §5.4)."""
     if not locus_panel_path or not assembly_target:
         return frozenset()
     path = Path(locus_panel_path)
@@ -265,7 +264,8 @@ def load_locus_panel(locus_panel_path, assembly_target) -> frozenset:
     except json.JSONDecodeError:
         return frozenset()
     return frozenset(
-        gene.upper() for gene in gene_names(panel.get(assembly_target)))
+        gene.upper()
+        for gene in annotation_names(panel.get(assembly_target)))
 
 
 # ── locus clustering ─────────────────────────────────────────────────
@@ -306,10 +306,12 @@ def cluster_loci(
 
     ``is_barcode`` marks a locus whose *primary* gene (never an
     ``alt_genes`` entry -- an arc is labelled for what it was drawn as,
-    task 54 §5.4) matches ``panel_genes``. Non-CDS loci are never
-    barcode loci: a non-coding barcode is labelled at the gene it is
-    named after, not at its own region."""
-    loci = [{**f, 'alt_genes': [], 'is_barcode': False} for f in other_feats]
+    task 54 §5.4) matches ``panel_genes``. A non-coding barcode is
+    labelled at the gene it is named after, not at its own region."""
+    loci = [
+        {**f, 'alt_genes': [], 'is_barcode': f['gene'].upper() in panel_genes}
+        for f in other_feats
+    ]
 
     by_seqid_strand = {}
     for feature in cds_feats:

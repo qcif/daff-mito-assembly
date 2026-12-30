@@ -4,7 +4,7 @@ Build refs/<version>/proteins/<origin>/<gene>.faa.
 
 Two modes:
 
-  barcode (legacy) — for each (origin, gene) entry in assets/loci.json
+  barcode (legacy) — for each coding (origin, gene) entry in assets/loci.json
     (schema wf5/loci-panel/v2), queries NCBI RefSeq protein via
     POST-based esearch → efetch (history/WebEnv, to avoid HTTP 414 on
     long ID batches) and writes one FASTA per locus. Superseded by
@@ -331,10 +331,8 @@ def main_barcode(args):
                 file=sys.stderr,
             )
             continue
-        genes = [
-            entry["gene"] if isinstance(entry, dict) else entry
-            for entry in loci_config[origin]
-        ]
+        # Loci declared as objects are non-coding and need no protein.
+        genes = [e for e in loci_config[origin] if isinstance(e, str)]
         origin_dir = staging / origin
         origin_dir.mkdir(exist_ok=True)
         origin_filter = ORIGIN_TAXID[origin]

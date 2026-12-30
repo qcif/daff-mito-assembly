@@ -80,10 +80,11 @@ sections are unscheduled backlog.
 
 ### Barcode extraction (`EXTRACT_BARCODES` / C5)
 
-- (task 87, 2026-12-30) **Taxodactyl does not list `psbA` or `trnH`.**
-  Its `scripts/config/loci.json` has neither, so the `plant_pt` `psbA`
-  barcode (now the `trnH-psbA` spacer) may not be recognised downstream.
-  Agree a locus name with Taxodactyl and add it there (principle 9).
+- (task 87, 2026-12-31) **Taxodactyl does not list `psbA`, `trnH` or 12S.**
+  Its `scripts/config/loci.json` has none of them, so the `trnH-psbA`
+  spacer (shipped as `psbA`) and `12S` may not be recognised downstream.
+  `trnL` and `16s` are listed. Agree names with Taxodactyl and add them
+  there (principle 9).
 
 - (task 30, 2026-08-05) **Only 1/6 `animal_mt` barcode loci clear the
   60% identity floor on `INT-ANIMAL-01` — this is a reference-panel

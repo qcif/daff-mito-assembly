@@ -126,7 +126,7 @@ class BaseCase(unittest.TestCase):
             "loci.json", json.dumps({assembly_target: loci}))
         gene_sets_path = self._write(
             "gene_sets.json", json.dumps({"sets": {assembly_target: {
-                "protein_coding": ["COX1", "ATP6"],
+                "protein_coding": ["COX1", "ATP6", "psbA"],
                 "protein_coding_aliases": {"COX1": ["COI"]},
             }}}))
         out_fasta = self.tmp / "barcodes.fasta"
@@ -580,6 +580,14 @@ class TestPrimerLocus(BaseCase):
              ("fail", "multiple_products", "80")])
         self.assertEqual((fasta, coords), ("", ""))
 
+    def test_weaker_product_ignored_and_counted(self):
+        weaker = "A" + FWD_PRIMER[1:] + SPACER[:80] + revcomp(REV_PRIMER)
+        [row], fasta, _ = self._psba(PLASTOME + GENE_BODY + weaker)
+        self.assertEqual(
+            (row["status"], row["length_nt"],
+             row["weaker_products_ignored"]), ("pass", "120", "1"))
+        self.assertEqual(fasta.count(">"), 1)
+
     def test_minus_strand(self):
         size = len(PLASTOME)
         [row], fasta, coords = self._psba(
@@ -613,6 +621,14 @@ class TestPrimerLocus(BaseCase):
         [row], _, _ = self._psba(PLASTOME, span=(300, 450))
         self.assertEqual((row["status"], row["gene_overlap"]),
                          ("pass", "false"))
+
+    def test_rna_gene_has_no_cds_to_overlap(self):
+        locus = {**SPACER_LOCUS, "gene": "16S", "annotated_as": "rrnL"}
+        [row], fasta, _ = self._psba(PLASTOME, loci=[locus])
+        self.assertEqual(
+            (row["gene"], row["status"], row["gene_overlap"]),
+            ("16S", "pass", "not_applicable"))
+        self.assertTrue(fasta.startswith(">16S_path1_"))
 
     def test_malformed_panel_raises(self):
         with self.assertRaises(ValueError):

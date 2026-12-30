@@ -464,15 +464,27 @@ per-component containers — see [§5b item 4](05-test-data.md#5b-ci).
 Some barcodes are not coding sequence, so protein alignment cannot find
 them. The panel declares these with a primer pair
 ([§4.3](04-reference-data.md#43-protein-panel-and-barcode-selector)) and C5
-takes the sequence between the two primer sites on the target contigs. The
-only one today is `plant_pt` `psbA`, whose barcode is the `trnH-psbA`
-spacer. The `psbA` CDS is never shipped as a barcode, including when the
-spacer cannot be extracted: one name must not mean two sequences.
+takes the sequence between the two primer sites on the target contigs.
+
+| Target | Locus | Region | Mismatch limit | Length (nt) |
+|---|---|---|---|---|
+| `plant_pt` | `psbA` | `trnH-psbA` spacer | 6 | 100–2000 |
+| `plant_pt` | `trnL` | `trnL-UAA` intron | 5 | 100–2000 |
+| `animal_mt` | `12S` | partial 12S rRNA | 6 | 200–600 |
+| `animal_mt` | `16S` | partial 16S rRNA | 6 | 250–800 |
+
+The `psbA` CDS is never shipped as a barcode, including when the spacer
+cannot be extracted: one name must not mean two sequences.
 
 - **Search.** Both strands, and across the origin of a circular contig.
   A contig is circular if `bin_metadata.json` says so, or if the target is
   the whole plastome built by C4. Each primer may have up to
   `max_mismatches` mismatches; an ambiguous base counts as one.
+- **Closest match first.** Among products inside the length range, only
+  those with the fewest mismatches in their worse primer are kept, so a
+  looser site is used only when no closer one exists. The number of weaker
+  products passed over is recorded in `weaker_products_ignored` and shown
+  in the report, so the choice is never silent.
 - **Output.** Primers are trimmed, because in laboratory sequences those
   bases come from the primer. The sequence runs from the forward to the
   reverse primer, whichever strand it lies on. It keeps short ends of both
@@ -484,10 +496,10 @@ spacer cannot be extracted: one name must not mean two sequences.
 | Outcome | `status` | `reason` |
 |---|---|---|
 | One product, or several with an identical sequence (inverted-repeat copies, each shipped) | `pass` | |
-| A primer has no site within the limit | `not_found` | `primer_site_not_found` |
+| A primer has no site within the limit | `not_found`, but not counted against recovery completeness | `primer_site_not_found` |
 | Both have sites, but none face each other on one contig | `not_found` | `primers_not_paired` |
 | Every product is outside `product_length` (the shortest is listed) | `fail` | `product_length_out_of_range` |
-| Products with different sequences (all are listed) | `fail` | `multiple_products` |
+| Equally close products with different sequences (all are listed) | `fail` | `multiple_products` |
 
 **Audit trail**, in place of a `cds.gff` row: `validation.tsv` gives each
 primer's name, position and mismatches (the closest site when nothing was
@@ -495,17 +507,37 @@ extracted), and `coords.gff` gives the product and both primer sites. Every
 row, CDS or not, states its `region` and `method`; columns that do not apply
 to the method read `not_applicable`. `gene_overlap` is `false` when neither
 primer site overlaps the gene the locus is named after. That is a warning
-and never changes the status.
+and never changes the status. It reads `not_applicable` for loci named after
+an RNA gene, which `cds.gff` does not hold; CI checks those against the
+annotation instead.
 
 **Why not `seqkit amplicon`.** It returns only the longest match for a
 primer pair, so it cannot report multiple products, and it does not handle
 circular contigs.
 
-**Primer limits** were set on the RefSeq plastid release in bundle
-`v2026.11` (15,233 genomes, algae and parasites included). At 5 mismatches
-and 100–2000 nt, 14,199 (93 %) give one unambiguous sequence, 78 give
-conflicting products and 956 give none. A limit of 4 loses 435 genomes,
-mostly Brassicaceae (*Arabidopsis* and *Brassica* have exactly 5 mismatches
-to `trnHf_05`) and Onagraceae. A limit of 6 raises conflicting products to
-122 and recovers 12 more. The shortest product seen is over 100 nt; the few
-over 2000 nt are outliers.
+**Primer limits** were set by running each pair against every genome in the
+RefSeq BLAST DBs of bundle `v2026.11`: 15,233 plastid (algae and parasites
+included) and 15,603 metazoan mitochondrial. The chance rate is how often a
+product appears in the same genomes reversed (not complemented), where every
+product is a false positive. Each limit is the highest with a chance rate
+below 0.1 %.
+
+| Locus | Limit | One sequence | Conflicting | None | Chance rate | Chance rate, one looser |
+|---|---|---|---|---|---|---|
+| `psbA` | 6 | 14,224 (93.4 %) | 70 | 939 | 0 % | 0.7 % |
+| `trnL` | 5 | 14,260 (93.6 %) | 6 | 967 | 0.05 % | 8.9 % |
+| `12S` | 6 | 14,804 (94.9 %) | 6 | 793 | 0.01 % | 0.7 % |
+| `16S` | 6 | 15,201 (97.4 %) | 18 | 384 | 0.01 % | 3.3 % |
+
+Looser is not safe: at 60 % primer identity a chance product appears in
+17–100 % of genomes, because the primers are only 20–25 nt. Adding other
+published primer pairs gains 0.3–0.6 % and can shift the ends of the
+barcode, so each locus has one pair.
+
+**Why there is no fallback for `psbA`.** The alternative is to cut between
+the annotated `trnH-GUG` and `psbA` genes. On the 956 genomes the primers
+missed at 5 mismatches, that finds a spacer in only 13. In the rest `psbA`
+or `trnH-GUG` was not found, or they are not neighbours (mostly algae,
+parasites and non-photosynthetic plants), so there is no such barcode to
+recover. `trnL` covers the gap better: it gives one clear sequence for 212
+of the 956, including *Solanum*, *Ficus* and wheat relatives.

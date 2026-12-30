@@ -10,6 +10,9 @@
   {{ primer.name }}
   ({% if primer.start %}{{ primer.start }}–{{ primer.end }}, {{ primer.mismatches }} mismatches{% elif primer.mismatches != '' %}closest site has {{ primer.mismatches }} mismatches{% else %}no sequence to search{% endif %}){{ '; ' if not loop.last }}
   {% endfor %}
+  {% if locus.n_weaker %}
+  <br>{{ locus.n_weaker }} weaker primer match{{ 'es' if locus.n_weaker > 1 }} ignored
+  {% endif %}
 </div>
 {% endmacro %}
 

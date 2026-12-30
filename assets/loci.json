@@ -1,6 +1,6 @@
 {
   "$schema": "wf5/loci-panel/v2",
-  "$description": "Organelle barcode/marker loci grouped by origin. Each entry names the barcode region associated with a gene, by its canonical NCBI [Gene Name] symbol (case-insensitive at NCBI). A plain string is the CDS of that gene. An object is a non-coding region extracted by in-silico PCR: primers are written 5'->3', max_mismatches applies to each primer, and product_length is [min, max] in nt with the primers excluded. Format: spec 4.3; read by bin/locus_panel.py.",
+  "$description": "Organelle barcode/marker loci grouped by origin. Each entry names the barcode region associated with a gene, by its canonical NCBI [Gene Name] symbol (case-insensitive at NCBI). A plain string is the CDS of that gene. An object is a non-coding region extracted by in-silico PCR: primers are written 5'->3', max_mismatches is the most allowed in each primer (the closest match is used first), and product_length is [min, max] in nt with the primers excluded. annotated_as (optional) is the name the genome annotation gives the gene, where that differs. Format: spec 4.3; read by bin/locus_panel.py.",
 
   "animal_mt": [
     "COX1",
@@ -8,7 +8,29 @@
     "COX3",
     "CYTB",
     "ND1",
-    "ATP6"
+    "ATP6",
+    {
+      "gene": "12S",
+      "region": "partial 12S rRNA",
+      "method": "primers",
+      "annotated_as": "rrnS",
+      "forward": {"name": "12Sai", "seq": "AAACTAGGATTAGATACCCTATTAT"},
+      "reverse": {"name": "12Sbi", "seq": "AAGAGCGACGGGCGATGTGT"},
+      "max_mismatches": 6,
+      "product_length": [200, 600],
+      "source": "SR-N-14588 and SR-J-14233: Simon et al. 1994, Ann. Entomol. Soc. Am. 87:651-701"
+    },
+    {
+      "gene": "16S",
+      "region": "partial 16S rRNA",
+      "method": "primers",
+      "annotated_as": "rrnL",
+      "forward": {"name": "16Sar", "seq": "CGCCTGTTTAACAAAAACAT"},
+      "reverse": {"name": "16Sbr", "seq": "CCGGTCTGAACTCAGATCACGT"},
+      "max_mismatches": 6,
+      "product_length": [250, 800],
+      "source": "LR-N-13398 and LR-J-12887: Simon et al. 1994, Ann. Entomol. Soc. Am. 87:651-701"
+    }
   ],
 
   "plant_pt": [
@@ -22,11 +44,22 @@
       "method": "primers",
       "forward": {"name": "trnHf_05", "seq": "CGCGCATGGTGGATTCACAATCC"},
       "reverse": {"name": "psbA3_f", "seq": "GTTATGCATGAACGTAATGCTC"},
+      "max_mismatches": 6,
+      "product_length": [100, 2000],
+      "source": "trnHf_05: Tate & Simpson 2003, Syst. Bot. 28:723-737; psbA3_f: Sang et al. 1997, Am. J. Bot. 84:1120-1136, doi:10.2307/2446155"
+    },
+    "rpoB",
+    {
+      "gene": "trnL",
+      "region": "trnL-UAA intron",
+      "method": "primers",
+      "annotated_as": "trnL-UAA",
+      "forward": {"name": "trnL-c", "seq": "CGAAATCGGTAGACGCTACG"},
+      "reverse": {"name": "trnL-d", "seq": "GGGGATAGAGGGACTTGAAC"},
       "max_mismatches": 5,
       "product_length": [100, 2000],
-      "source": "trnHf_05: Tate & Simpson 2003, Syst. Bot.; psbA3_f: Sang et al. 1997, Am. J. Bot. 84:1120-1136"
-    },
-    "rpoB"
+      "source": "Taberlet et al. 1991, Plant Mol. Biol. 17:1105-1109, doi:10.1007/BF00037152"
+    }
   ],
 
   "plant_mt": [

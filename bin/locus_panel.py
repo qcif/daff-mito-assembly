@@ -26,6 +26,9 @@ PRIMER_LOCUS_KEYS = {
     'gene', 'region', 'method', 'forward', 'reverse', 'max_mismatches',
     'product_length', 'source',
 }
+# The name the genome annotation gives a locus's gene, where it differs
+# (16S is annotated as rrnL).
+OPTIONAL_KEY = 'annotated_as'
 
 
 class PanelError(ValueError):
@@ -42,9 +45,11 @@ def _check_text(value, where: str) -> None:
         raise PanelError(f'{where} must be a non-empty string')
 
 
-def _check_keys(entry: dict, expected: set, where: str) -> None:
+def _check_keys(
+    entry: dict, expected: set, where: str, optional: frozenset = frozenset(),
+) -> None:
     missing = sorted(expected - set(entry))
-    unknown = sorted(set(entry) - expected)
+    unknown = sorted(set(entry) - expected - optional)
     if missing or unknown:
         raise PanelError(
             f'{where}: missing keys {missing}, unknown keys {unknown}')
@@ -71,9 +76,9 @@ def parse_locus(entry, where: str) -> dict:
     if entry.get('method') != METHOD_PRIMERS:
         raise PanelError(
             f"{where}: unsupported method {entry.get('method')!r}")
-    _check_keys(entry, PRIMER_LOCUS_KEYS, where)
-    for key in ('gene', 'region', 'source'):
-        _check_text(entry[key], f'{where}.{key}')
+    _check_keys(entry, PRIMER_LOCUS_KEYS, where, frozenset({OPTIONAL_KEY}))
+    for key in ('gene', 'region', 'source', OPTIONAL_KEY):
+        _check_text(entry.get(key, entry['gene']), f'{where}.{key}')
     for key in ('forward', 'reverse'):
         _check_primer(entry[key], f'{where}.{key}')
     shortest = min(len(entry[key]['seq']) for key in ('forward', 'reverse'))
@@ -130,6 +135,15 @@ def gene_names(entries) -> list:
     """Gene symbols of raw panel entries, without validating them."""
     return [
         entry['gene'] if isinstance(entry, dict) else entry
+        for entry in entries or []
+    ]
+
+
+def annotation_names(entries) -> list:
+    """The names raw panel entries' genes carry in the annotation."""
+    return [
+        entry.get(OPTIONAL_KEY, entry['gene'])
+        if isinstance(entry, dict) else entry
         for entry in entries or []
     ]
 

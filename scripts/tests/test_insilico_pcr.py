@@ -156,6 +156,29 @@ class TestAmplify(unittest.TestCase):
         self.assertEqual(result["reason"], pcr.REASON_MULTIPLE)
         self.assertEqual(len(result["products"]), 2)
 
+    def test_closest_match_wins_over_a_weaker_one(self):
+        def product(n_forward, n_reverse, seed):
+            return (mutate(FWD, n_forward) + filler(130, seed)
+                    + pcr.revcomp(mutate(REV, n_reverse)))
+        # Judged on the worse primer: 1+1 beats 0+2.
+        contig = (LEFT + product(0, 2, 8) + RIGHT * 2 + product(1, 1, 9)
+                  + LEFT)
+        result = amplify(contig)
+        self.assertIsNone(result["reason"])
+        self.assertEqual(
+            [p["sequence"] for p in result["products"]], [filler(130, 9)])
+        self.assertEqual(result["n_weaker"], 1)
+
+    def test_no_weaker_products_is_zero(self):
+        self.assertEqual(amplify(LEFT + AMPLICON)["n_weaker"], 0)
+        self.assertEqual(amplify(LEFT)["n_weaker"], 0)
+
+    def test_closer_match_outside_length_range_is_not_used(self):
+        contig = (LEFT + FWD + filler(500, 5) + pcr.revcomp(REV)
+                  + RIGHT * 2 + mutate(FWD, 1) + INNER + pcr.revcomp(REV))
+        [product] = amplify(contig)["products"]
+        self.assertEqual(product["sequence"], INNER)
+
     def test_span_never_exceeds_a_circle(self):
         contig = pcr.revcomp(REV) + "ACGTACGTAC" + FWD
         result = amplify(contig, circular=["c1"], bounds=[1, 400])

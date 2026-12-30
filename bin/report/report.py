@@ -171,8 +171,8 @@ BARCODE_DROPOUT_REASONS = {
         "length range for this locus."
     ),
     "multiple_products": (
-        "The primers match more than one region and the sequences "
-        "differ, so no single barcode can be chosen."
+        "The primers match more than one region equally well and the "
+        "sequences differ, so no single barcode can be chosen."
     ),
 }
 
@@ -181,10 +181,10 @@ BARCODE_METHOD_PRIMERS = "primers"
 # Shown for a barcode cut out between two primers rather than from the
 # gene it is named after.
 BARCODE_REGION_EXPLANATION = (
-    "This barcode is the non-coding {region}, not the {gene} gene. It is "
-    "the sequence between two standard primers, so its coordinates differ "
-    "from the {gene} gene drawn on the genome map. Protein identity, "
-    "genetic code and reading-frame checks do not apply."
+    "This barcode is the {region}: the sequence between two standard "
+    "primers, not a whole gene. That is why its coordinates differ from "
+    "the gene drawn on the genome map. Protein identity, genetic code and "
+    "reading-frame checks do not apply."
 )
 BARCODE_NO_GENE_OVERLAP_EXPLANATION = (
     "The primer sites do not overlap an annotated {gene} gene. Check that "
@@ -1488,6 +1488,7 @@ def _primer_locus_view(locus: dict) -> dict:
             BARCODE_NO_GENE_OVERLAP_EXPLANATION.format(**names)
             if locus['gene_overlap'] == 'false' else ''),
         'primers': primers,
+        'n_weaker': int(locus['weaker_products_ignored']),
     }
 
 

@@ -101,18 +101,28 @@ def _contig_products(seqid, seq, circular, forward, reverse, limit) -> tuple:
     return products, counts, best
 
 
+def _worst_mismatches(product: dict) -> int:
+    return max(product['forward'][2], product['reverse'][2])
+
+
 def amplify(
     contigs: dict, circular_ids: set, forward: str, reverse: str,
     max_mismatches: int, length_range: list,
 ) -> dict:
     """Search every contig and decide the outcome.
 
-    Returns ``products``, ``reason`` (None when recovered) and
-    ``best_mismatches``, the fewest seen for each primer. Several products
-    with one identical sequence are copies of the same locus, as in a
-    plastid inverted repeat, and all are returned as recovered. Products
-    that differ are returned with ``multiple_products``. When every product
-    is outside ``length_range``, only the shortest is returned."""
+    The closest match wins: among products inside ``length_range``, only
+    those whose worse primer has the fewest mismatches are kept, and
+    ``n_weaker`` counts the rest. A looser site is therefore used only when
+    no closer one exists.
+
+    Returns ``products``, ``n_weaker``, ``reason`` (None when recovered)
+    and ``best_mismatches``, the fewest seen for each primer. Several
+    products with one identical sequence are copies of the same locus, as
+    in a plastid inverted repeat, and all are returned as recovered.
+    Equally close products that differ are returned with
+    ``multiple_products``. When every product is outside ``length_range``,
+    only the shortest is returned."""
     products = []
     counts = {'forward': 0, 'reverse': 0}
     best = {'forward': [], 'reverse': []}
@@ -127,18 +137,22 @@ def amplify(
 
     shortest, longest = length_range
     in_range = [p for p in products if shortest <= p['length'] <= longest]
+    closest = min(map(_worst_mismatches, in_range), default=None)
+    kept = [p for p in in_range if _worst_mismatches(p) == closest]
+    n_weaker = len(in_range) - len(kept)
     reason = None
     if not all(counts.values()):
         reason = REASON_SITE_NOT_FOUND
     elif not products:
         reason = REASON_NOT_PAIRED
-    elif not in_range:
+    elif not kept:
         reason = REASON_LENGTH
-        in_range = [min(products, key=lambda p: p['length'])]
-    elif len({p['sequence'] for p in in_range}) > 1:
+        kept = [min(products, key=lambda p: p['length'])]
+    elif len({p['sequence'] for p in kept}) > 1:
         reason = REASON_MULTIPLE
     return {
-        'products': in_range,
+        'products': kept,
+        'n_weaker': n_weaker,
         'reason': reason,
         'best_mismatches': {
             name: min(values, default=None) for name, values in best.items()},

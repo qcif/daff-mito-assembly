@@ -179,7 +179,11 @@ protein query need.
 ```json
 {
   "$schema": "wf5/loci-panel/v2",
-  "animal_mt": ["COX1", "COX2", "COX3", "CYTB", "ND1", "ATP6"],
+  "animal_mt": [
+    "COX1", "COX2", "COX3", "CYTB", "ND1", "ATP6",
+    {"gene": "12S", "annotated_as": "rrnS", "...": "as psbA below"},
+    {"gene": "16S", "annotated_as": "rrnL", "...": "as psbA below"}
+  ],
   "plant_pt":  [
     "rbcL", "matK", "atpB", "ndhF",
     {
@@ -188,11 +192,12 @@ protein query need.
       "method": "primers",
       "forward": {"name": "trnHf_05", "seq": "CGCGCATGGTGGATTCACAATCC"},
       "reverse": {"name": "psbA3_f", "seq": "GTTATGCATGAACGTAATGCTC"},
-      "max_mismatches": 5,
+      "max_mismatches": 6,
       "product_length": [100, 2000],
       "source": "primer citations"
     },
-    "rpoB"
+    "rpoB",
+    {"gene": "trnL", "annotated_as": "trnL-UAA", "...": "as psbA above"}
   ],
   "plant_mt":  ["cox1", "cob", "nad1", "atp1", "matR"]
 }
@@ -200,9 +205,9 @@ protein query need.
 
 - **Origin keys** match the [§4.1](#41-setup-task-source-reference-panel-from-getorganelle) recruit-panel naming (`plant_pt`, `plant_mt`, `animal_mt`) so downstream stages route consistently.
 - **A string** is a canonical NCBI `[Gene Name]` symbol and means the CDS of that gene. NCBI is case-insensitive on this field.
-- **An object** is a non-coding barcode extracted by the `method` it names; `primers` is the only one ([§2.3](02-stages.md#23-primer-defined-barcodes)). `gene` is the locus name and `region` says what the sequence is. Primers are written 5'→3'. `max_mismatches` applies to each primer, and `product_length` is `[min, max]` in nt with the primers excluded. All keys are required. A gene may appear once per target.
+- **An object** is a non-coding barcode extracted by the `method` it names; `primers` is the only one ([§2.3](02-stages.md#23-primer-defined-barcodes)). `gene` is the locus name and `region` says what the sequence is. Primers are written 5'→3'. `max_mismatches` is the most allowed in each primer; the closest match is always used first, and `product_length` is `[min, max]` in nt with the primers excluded. `annotated_as` is optional: the name the genome annotation gives the gene where it differs, used to label the map. All other keys are required. A gene may appear once per target.
 - **Validation.** `bin/locus_panel.py` rejects a malformed panel at launch, before any sample starts.
-- **Not in the panel yet:** 12S, 16S and trnL. They can be added as `primers` entries once their primers and limits have been tested the same way.
+- **Adding a primer locus:** test the primers against the RefSeq BLAST DB first and record the result in [§2.3](02-stages.md#23-primer-defined-barcodes).
 - The file is staged onto every consuming process via a value channel and parsed inside the container ([§1a](01-pipeline-flow.md#1a-engineering-constraints) channel rule); it is never read from `params.*` inside a `script:` block or preloaded into a Groovy map at workflow entry.
 
 **Fetch behaviour (task 29):**

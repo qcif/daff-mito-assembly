@@ -73,6 +73,15 @@ class TestPanel(unittest.TestCase):
             self.load({"plant_pt": [PRIMER_LOCUS]}),
             {"plant_pt": [PRIMER_LOCUS]})
 
+    def test_shipped_non_coding_loci(self):
+        panel = lp.load_panel(REPO / "assets" / "loci.json")
+        self.assertEqual(
+            [(target, x["gene"], x.get("annotated_as"))
+             for target, loci in panel.items() for x in loci
+             if x["method"] == lp.METHOD_PRIMERS],
+            [("animal_mt", "12S", "rrnS"), ("animal_mt", "16S", "rrnL"),
+             ("plant_pt", "psbA", None), ("plant_pt", "trnL", "trnL-UAA")])
+
     def test_malformed_entries_rejected(self):
         no_source = locus()
         del no_source["source"]
@@ -83,6 +92,7 @@ class TestPanel(unittest.TestCase):
             "missing key": no_source,
             "unknown key": locus(extra=1),
             "blank region": locus(region=" "),
+            "blank annotated_as": locus(annotated_as=""),
             "primer not an object": locus(forward="ACGT"),
             "primer keys": locus(forward={"seq": "ACGT"}),
             "primer name": locus(forward={"name": "", "seq": "ACGT"}),
@@ -112,6 +122,14 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(
             lp.gene_names(["rbcL", PRIMER_LOCUS]), ["rbcL", "psbA"])
         self.assertEqual(lp.gene_names(None), [])
+
+    def test_annotation_names(self):
+        self.assertEqual(
+            lp.annotation_names(
+                ["rbcL", PRIMER_LOCUS, locus(gene="16S",
+                                             annotated_as="rrnL")]),
+            ["rbcL", "psbA", "rrnL"])
+        self.assertEqual(lp.annotation_names(None), [])
 
     def test_cli_accepts_good_panel(self):
         self.path.write_text(json.dumps({"plant_pt": [PRIMER_LOCUS]}))

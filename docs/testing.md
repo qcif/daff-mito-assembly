@@ -33,7 +33,7 @@ flake8 scripts/ bin/ --max-line-length=100
 - Real tools run against Tier 2 pre-recruited ONT fixtures.
 - Full pipeline end-to-end (all 17 stages).
 - Rotation (task 76): `INT-ANIMAL-01` has `diagnostics/rotation.json` with `status == rotated`, `anchor_gene == COX1`, `fallback == false`; `length_bp` equals the target contig's `length_bp` in `bin_metadata.json`; the winning COX1 feature in `cds.gff` is on `+` and starts within `ROTATION_COX1_TOLERANCE_BP` of position 1. `reverse_complemented` is not asserted (it follows Flye's output strand).
-- Plastid spacer barcode (task 87): the `INT-PLANT-01-pt` `psbA` barcode is labelled as the `trnH-psbA` spacer, starts inside `trnH-GUG`, ends inside `psbA`, and contains neither primer. The map still labels the `psbA` gene.
+- Primer-defined barcodes (task 87): `psbA` and `trnL` on `INT-PLANT-01-pt`, 12S and 16S on `INT-ANIMAL-01`. Each is recovered once, labelled as its region, contains neither primer, and sits correctly against the annotation (spec §5). The map still labels the `psbA` gene.
 - Plastome frame (task 81): `INT-PLANT-01-pt` has `status == framed`, a named anchor for both the LSC and SSC decisions, and `junctions == link_consistent`; the shipped assembly equals the reoriented `path1.fasta`; `psbA` is on `-` within `PLASTOME_PSBA_WINDOW_BP` of position 1. Which way each region was turned is not asserted (it follows Flye's output).
 - Post-run assertions in `tests/integration/assertions.sh` — structural checks now; biology checks (assembly length, barcode locus recovery) uncommented progressively as downstream stages land.
 

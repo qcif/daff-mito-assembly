@@ -1938,7 +1938,8 @@ class TestBarcodesView(unittest.TestCase):
             "forward_primer": "trnHf_05", "forward_start": "41",
             "forward_end": "63", "forward_mismatches": "0",
             "reverse_primer": "psbA3_f", "reverse_start": "560",
-            "reverse_end": "581", "reverse_mismatches": "1", **changes,
+            "reverse_end": "581", "reverse_mismatches": "1",
+            "weaker_products_ignored": "0", **changes,
         }
 
     def _render_barcodes(self, *loci):
@@ -1957,6 +1958,14 @@ class TestBarcodesView(unittest.TestCase):
                      "Not applicable"):
             self.assertIn(text, html)
         self.assertNotIn("check region", html)
+        self.assertNotIn("weaker primer match", html)
+
+    def test_ignored_weaker_products_are_stated(self):
+        for n, text in (("1", "1 weaker primer match ignored"),
+                        ("2", "2 weaker primer matches ignored")):
+            _, html = self._render_barcodes(
+                self._primer_locus(weaker_products_ignored=n))
+            self.assertIn(text, html)
 
     def test_primer_locus_away_from_gene_is_flagged(self):
         view, html = self._render_barcodes(

@@ -4,7 +4,8 @@
 (`EXTRACT_BARCODES`) or a new step beside it, the locus panel, the
 Barcodes tab, and specs §2, §3, §4.3, §6a.
 
-**Status:** complete (2026-12-31).
+**Status:** complete (2026-12-31). Scope extended on request to `trnL`,
+12S and 16S; see Outcomes.
 **Precondition:** none strictly. Best after task
 81_plant_pt_conventional_frame.md, which changes `plant_pt` coordinates.
 
@@ -174,7 +175,8 @@ only: barrnap runs after `EXTRACT_BARCODES`, so a runtime check would add a
 dependency between them. A custom script was used because `seqkit amplicon`
 returns only the longest match and ignores circular contigs.
 
-**Open question 1: limits.** Both primers were run against all 15,233
+**Open question 1: limits.** First pass; superseded by the closest-match
+rule below. Both primers were run against all 15,233
 RefSeq plastid genomes in the `v2026.11` BLAST DB (algae and parasites
 included). Products of 100–2000 nt:
 
@@ -190,19 +192,31 @@ inverted-repeat copies, mostly ferns among those inspected. Limit 5 is
 needed for Brassicaceae: *Arabidopsis thaliana* and *Brassica napus* have
 exactly 5 mismatches to `trnHf_05`.
 
-**Open question 2: other loci.** Not decided. The schema can already hold
-12S, 16S and `trnL` as `primers` entries.
+**Open question 2: other loci.** Added in this task at the user's request
+(2026-12-31), overriding §7: the `trnL-UAA` intron for `plant_pt`, and
+partial 12S and 16S for `animal_mt`. Limits were set the same way, against
+15,603 metazoan mitogenomes for 12S and 16S. Results are in spec §2.3.
+An optional panel key, `annotated_as`, links a locus to its annotated gene
+(`16S` to `rrnL`) so the map can label it.
 
-**Primer citations.** Both sequences and attributions (`trnHf_05`, Tate &
-Simpson 2003; `psbA3_f`, Sang et al. 1997) match a published primer table
-(PMC7250904, Table 1), seen through search results. The two original papers
-could not be opened, so the sequences are **not** confirmed against them.
-The brief called the second primer `psbA3f`.
+**Fallback for diverged plants: not worth building.** Cutting between the
+annotated genes instead finds a spacer in only 13 of the 956 genomes the
+primers miss. `trnL` gives a barcode for 212 of them.
+
+**Primer citations.**
+
+| Primer | Checked against |
+|---|---|
+| `psbA3_f` | The original paper (Sang et al. 1997, Table 2, there named `psbAF`) |
+| `trnHf_05` | A published primer table only. Sang's `trnHR` differs near the 3' end (`...CACAAATC`, not `...CACAATCC`) |
+| `trnL` c, d | Later papers citing Taberlet et al. 1991 |
+| `12Sai`, `12Sbi` | Later papers citing Simon et al. 1994; `12Sbi` also in Croom et al. 1991 |
+| `16Sar`, `16Sbr` | A later paper citing Simon et al. 1994. Variants of both circulate under the same names |
 
 **Taxodactyl.** Extra FASTA header text is safe: `p0_validation.py` matches
 on the record ID. But its `scripts/config/loci.json` lists neither `psbA`
-nor `trnH`, which was already true of the CDS barcode (principle 9). Added
-to todo.md.
+nor `trnH`, which was already true of the CDS barcode (principle 9). It
+lists `trnL` and `16s`, but not 12S. Added to todo.md.
 
 **Additions to the brief**
 
@@ -217,11 +231,43 @@ to todo.md.
   are circular.
 - CONSTITUTION principle 9 was reworded for schema v2.
 
-**Integration run (2026-12-31).** All fixtures, no failed tasks, all 178
-assertions pass. `INT-PLANT-01-pt` ships the 496 nt spacer at `path1`
+**Integration run (2026-12-31), before the three loci were added.** All
+fixtures, no failed tasks, all 178 assertions pass. `INT-PLANT-01-pt` ships the 496 nt spacer at `path1`
 64–559, 0 mismatches to either primer, running from `trnH-GUG` to `psbA`.
 The map still labels the `psbA` gene.
 
-**Consequence to know about.** A plant whose primer sites have diverged
-reports `psbA` as `not_found`, so its recovery reads `partial` even when
-the assembly is complete.
+**Completeness (decided 2026-12-31).** `primer_site_not_found` does not
+make a sample's recovery `partial`, because a diverged site says nothing
+about the assembly. The locus is still reported as not recovered on the
+Barcodes tab. `primers_not_paired` does count: both sites exist but the
+assembly does not join them.
+
+**Looser limits and more primer sets (measured 2026-12-31).** Every
+published pair found was run at down to 60 % primer identity. False
+positives were measured on the same genomes reversed (not complemented),
+where any product is chance.
+
+- At 60 % identity a chance product appears in 17–100 % of genomes,
+  depending on the locus. The primers are only 20–25 nt and a plastome is
+  150 kb.
+- Other published pairs gain 0.3–0.6 %, because they bind almost the same
+  sites. Not added.
+
+**Closest match first (approved 2026-12-31).** This replaces "never choose
+between products" in §3.2. The product with the fewest mismatches in its
+worse primer is used, and `weaker_products_ignored` records how many others
+were passed over. Equally close products that differ are still
+`multiple_products`. This made room for looser limits: `psbA` 5 to 6,
+`trnL` 4 to 5, 16S 5 to 6; 12S stays at 6. Recovery and chance rates on all
+RefSeq genomes are in spec §2.3.
+
+**Why genomes are missed.** `psbA`: the region is usually absent. In the 956
+genomes missed at 5 mismatches, 78 % have both genes but not as neighbours,
+15 % have no `psbA` found and 6 % no `trnH-GUG` found. 12S and 16S: mostly
+primer divergence (nematodes, corals); a BLAST search with recovered barcodes
+finds similar sequence in 71 % and 96 % of misses. `trnL`: mixed, and not
+separated; misses are mostly algae, parasites, ferns and spikemosses.
+
+**Final check (2026-12-31).** Full integration run with the closest-match
+rule: no failed tasks, all assertions passed, `weaker_products_ignored` 0 for
+all four primer loci.
