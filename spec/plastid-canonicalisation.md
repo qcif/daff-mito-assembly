@@ -47,12 +47,12 @@ uses tab-separated lines, each beginning with a single-character record
 type. Only two record types are relevant:
 
 - **`S` lines** (Segment): carry edge name, sequence, and optional
-  tag fields including depth. These are the only lines the algorithm
-  reads.
+  tag fields including depth. Region identity (LSC, IR, SSC) is
+  recovered from these alone, by length and depth.
 - **`L` lines** (Link): describe connections between segment ends.
-  The canonicalisation algorithm ignores `L` lines entirely. Edge
-  connectivity is irrelevant because the quadripartite structure is
-  recovered solely from length and depth.
+  They set the orientation of the IR edge (§6.2). Flye stores each edge
+  in an arbitrary orientation, so the stored IR sequence may read
+  LSC→SSC or SSC→LSC, and only the links say which.
 - All other record types (`H`, `P`, `W`, etc.) are ignored.
 
 ### 3.2 S-line schema
@@ -117,7 +117,20 @@ Compute edge length as `len(sequence)` from column 3, not from a
 `LN:i:` tag. The sequence is always present; the tag may be absent or
 disagree on truncated test inputs.
 
-### 3.5 Caller guarantees and assumptions
+### 3.5 L-line schema
+
+```
+L    {from}    {from_orient}    {to}    {to_orient}    {overlap}    [tag …]
+```
+
+The link says the end of `from` (read in `from_orient`) is followed by
+the start of `to` (read in `to_orient`). Orientations are `+` or `-`.
+Each link also holds in reverse: `L a + b -` is the same join as
+`L b + a -`. Store both forms. Flye writes the overlap as `0M`; the
+value is not read. Lines with fewer than five columns or an orientation
+other than `+`/`-` are skipped.
+
+### 3.6 Caller guarantees and assumptions
 
 The algorithm assumes:
 
@@ -127,7 +140,8 @@ The algorithm assumes:
 - The GFA file is well-formed (parseable line by line; no binary
   content).
 - The algorithm does **not** require the GFA to form a single connected
-  component. Link topology is ignored entirely.
+  component. Missing or contradictory links never change the branch;
+  they are recorded in `junctions` (§6.2).
 - Edge names within a single GFA file are unique. If duplicate edge
   names are encountered, raise a fatal `ValueError` — this indicates
   a malformed or concatenated input.
@@ -145,6 +159,9 @@ C4 writes exactly two files into `{outdir}/`:
 |---|---|---|
 | `path1.fasta` | `path1` | LSC + IR + SSC + rc(IR) |
 | `path2.fasta` | `path2` | LSC + IR + rc(SSC) + rc(IR) |
+
+`IR` here is the IR edge in the orientation chosen in §6.2, which may be
+the reverse complement of the stored sequence.
 
 Each file contains **one FASTA record**: a header line (`>{id}`) followed
 by the complete concatenated sequence on a single line (no line-wrapping).
@@ -171,6 +188,9 @@ following fields:
 | `path1_len` | `int \| None` | Length of path1 sequence in bases; `None` if no paths written |
 | `path2_len` | `int \| None` | Length of path2 sequence in bases; `None` if no paths written |
 | `non_canonical_reason` | `str \| None` | Short reason string on `non_canonical` branch (see §5.3); `None` otherwise |
+| `ir_reversed` | `bool \| None` | Whether the stored IR edge was reverse-complemented (§6.2); `None` on non-canonical branches |
+| `junctions` | `str \| None` | `link_consistent`, `link_inconsistent` or `not_checked` (§6.2); `None` on non-canonical branches |
+| `junctions_supported` | `int \| None` | How many of the four junctions as written have a matching link (0–4); `None` on non-canonical branches |
 
 The caller (`bin/bin_target.py`) merges this dict into `bin_metadata.json`
 under the key `"plastid_canonicalisation"`.
@@ -265,14 +285,51 @@ SSC_edge  = the one remaining edge
 - After the depth-tie, the LSC–IR identity check (§5.2 item 2) may
   still fire; in that case the result is `non_canonical` as documented.
 
-### 6.2 Isoform construction
+### 6.2 IR orientation and junction check
+
+One end of the IR joins the LSC and the other joins the SSC. The stored
+IR sequence can start at either end, so the links decide. For an IR
+orientation `x` (`+` as stored, `-` reversed, `x'` the opposite), the
+circle has four junctions:
 
 ```
-IR_rc  = reverse_complement(IR_edge.sequence)
+LSC+ → IRx      IRx → SSC+      SSC+ → IRx'      IRx' → LSC+
+```
+
+```
+support(x) = number of those four junctions present as links
+x = "-" if support("-") > support("+") else "+"
+```
+
+| Condition | `junctions` |
+|---|---|
+| no link joins any two of the three edges | `not_checked` |
+| `support(x) == 4` and `support(x') < 4` | `link_consistent` |
+| anything else | `link_inconsistent` |
+
+A tie keeps the stored orientation. The result is still `canonical` when
+it is `not_checked` or `link_inconsistent`: the sample is not failed, and
+the status reaches the report so the doubt is visible.
+
+The stored LSC and SSC orientations need no such choice. Each is flanked
+by the same IR end on both sides, so either orientation gives real
+junctions. Which one is written is a presentation convention, applied
+later by C13 ([spec §3.6](03-organelles.md#36-plastid-quadripartite-canonicalisation)).
+
+**Why this step exists.** Earlier versions ignored links and always used
+the stored IR orientation. On `INT-PLANT-01-pt` that was the wrong way
+round: 0 of 3,000 reads spanned any of the four junctions as written, and
+128–135 reads spanned each junction with the IR reversed.
+
+### 6.3 Isoform construction
+
+```
+IR     = IR_edge.sequence, reverse-complemented if x == "-"
+IR_rc  = reverse_complement(IR)
 SSC_rc = reverse_complement(SSC_edge.sequence)
 
-path1_seq = LSC_edge.sequence + IR_edge.sequence + SSC_edge.sequence + IR_rc
-path2_seq = LSC_edge.sequence + IR_edge.sequence + SSC_rc             + IR_rc
+path1_seq = LSC_edge.sequence + IR + SSC_edge.sequence + IR_rc
+path2_seq = LSC_edge.sequence + IR + SSC_rc            + IR_rc
 ```
 
 **Biological rationale for path2:** The SSC region inverts independently
@@ -280,7 +337,7 @@ of the flanking IRs. `path2` captures the alternate SSC orientation:
 the SSC is reverse-complemented while the flanking IR copies remain
 identical to path1.
 
-### 6.3 Sanity-check invariant
+### 6.4 Sanity-check invariant
 
 After construction, assert:
 
@@ -293,7 +350,7 @@ If this invariant fails, raise a `ValueError` — it indicates a
 programming error in the construction step, not a bad input. Do not
 catch this error; let it propagate so the process fails loudly.
 
-### 6.4 FASTA output
+### 6.5 FASTA output
 
 ```
 write "{outdir}/path1.fasta":
@@ -401,11 +458,16 @@ and the assertions to make.
 | 8 | 4-edge | Four S lines | `result.branch == "non_canonical"`; `result.non_canonical_reason == "edge_count:4"` |
 | 9 | Round-trip length invariant | Same as #1 | `len(path1_seq) == len(path2_seq) == 90000 + 2*25000 + 15000 == 155000` |
 | 10 | path2 uses rc(SSC) at correct offset | Same as #1 with known sequences | `path2_seq[90000+25000 : 90000+25000+15000] == reverse_complement(SSC_seq)` |
+| 11 | IR stored LSC→SSC | #1 plus the four links for `x = +` | `ir_reversed` is `False`; `junctions == "link_consistent"`; `junctions_supported == 4`; path1 has the stored IR after the LSC |
+| 12 | IR stored SSC→LSC | #1 plus the four links for `x = -` (written in either form of §3.5) | `ir_reversed` is `True`; `link_consistent`; path1 has `rc(IR)` after the LSC and the stored IR last |
+| 13 | No links | #1 with no L lines | `ir_reversed` is `False`; `not_checked`; `junctions_supported == 0` |
+| 14 | Partial links | #1 plus two of the `x = -` links | `ir_reversed` is `True`; `link_inconsistent`; `junctions_supported == 2` |
+| 15 | Contradictory links | #1 plus all links for both orientations | `ir_reversed` is `False`; `link_inconsistent` |
 
 **Constructing synthetic GFAs for tests:**
 
-Each test creates a minimal GFA string. Only S lines are required;
-L lines can be omitted. Example for test #1:
+Each test creates a minimal GFA string. L lines are needed only for
+cases 11–15. Example for test #1:
 
 ```
 H	VN:Z:1.0

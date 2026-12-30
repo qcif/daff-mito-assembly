@@ -1516,6 +1516,57 @@ class TestAssemblyView(unittest.TestCase):
             html = _render(self._rotation_metadata(contig))
             self.assertIn(text, html_mod.unescape(html))
 
+    def _frame_lines(self, **frame):
+        metadata = base_metadata("ok", kingdom="plant")
+        metadata["rotation"] = {
+            "status": "framed", "anchors": ["psbA", "ndhF"],
+            "contigs": [{"status": "framed"}],
+            "plant_pt_frame": {
+                "lsc": "oriented", "ssc": "oriented",
+                "lsc_anchor": "psbA", "ssc_anchor": "ndhF",
+                "junctions": "link_consistent", **frame},
+        }
+        lines = report_mod.rotation_lines(metadata)
+        html = html_mod.unescape(_render(metadata))
+        warned = [w["text"] for w in report_mod.build_warnings(metadata)]
+        for line in lines:
+            self.assertIn(line["text"], html)
+            self.assertEqual(
+                line["text"] in warned, line["severity"] == "warning")
+        return lines
+
+    def test_plastome_frame_oriented(self):
+        lines = self._frame_lines()
+        self.assertEqual(lines, [{
+            "text": "Oriented to the conventional plastome frame. LSC "
+                    "orientation set by psbA. SSC orientation set by ndhF; "
+                    "the other orientation is equally real and is kept as "
+                    "the alternative isoform.",
+            "severity": "info"}])
+
+    def test_plastome_frame_reversed_and_swapped(self):
+        text = self._frame_lines(lsc="reversed", ssc="swapped")[0]["text"]
+        self.assertIn("set by psbA (reversed to match convention).", text)
+        self.assertIn("set by ndhF (swapped to match convention);", text)
+
+    def test_plastome_frame_without_ssc_anchor_is_info(self):
+        line, = self._frame_lines(ssc="no_anchor", ssc_anchor=None)
+        self.assertEqual(line["severity"], "info")
+        self.assertIn("both isoforms are equally valid", line["text"])
+
+    def test_plastome_frame_without_lsc_anchor_is_warning(self):
+        line, = self._frame_lines(lsc="no_anchor", lsc_anchor=None)
+        self.assertEqual(line["severity"], "warning")
+        self.assertIn("LSC orientation not set", line["text"])
+        self.assertNotIn("Oriented to the conventional", line["text"])
+
+    def test_plastome_unsupported_junctions_are_a_warning(self):
+        lines = self._frame_lines(junctions="link_inconsistent")
+        self.assertEqual(
+            [x["severity"] for x in lines], ["info", "warning"])
+        self.assertIn("does not confirm", lines[1]["text"])
+        self.assertEqual(len(self._frame_lines(junctions="not_checked")), 1)
+
     def test_rotation_notes_sit_under_genome_annotation_buttons(self):
         metadata = self._rotation_metadata({
             "status": "rotated", "anchor_gene": "COX1",

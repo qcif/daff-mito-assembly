@@ -1,8 +1,8 @@
 // Stage 9a — miniprot pass over the anchor-gene panels only, once per
 // configured genetic-code table, so ROTATE_TARGET (C13) can find where
-// to start position 1 on circular animal_mt contigs. Runs before
-// MINIPROT_CDS because rotation must precede annotation. See spec §2
-// stage 9a, §3.8.
+// to start position 1 on circular animal_mt contigs and which way round
+// the plant_pt single-copy regions go. Runs before MINIPROT_CDS because
+// rotation must precede annotation. See spec §2 stage 9a, §3.6, §3.8.
 
 process ROTATE_ANCHORS {
     tag          "${meta.sample_id}"
@@ -19,7 +19,9 @@ process ROTATE_ANCHORS {
 
     script:
     def codes   = params.genetic_code_tables[meta.assembly_target].join(' ')
-    def anchors = (params.rotation_anchors[meta.assembly_target] ?: []).join(' ')
+    def cfg     = params.rotation_anchors[meta.assembly_target] ?: []
+    def genes   = cfg instanceof Map ? (cfg.lsc + cfg.ssc)*.gene : cfg
+    def anchors = genes.join(' ')
     """
     mkdir -p anchors
     : > panel.faa

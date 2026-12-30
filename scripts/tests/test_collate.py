@@ -808,7 +808,7 @@ class TestBuildMetadataAndBundle(unittest.TestCase):
 
     def test_rotation_block_and_diagnostics_copy(self):
         rotation = {
-            "$schema": "wf5/rotation/v2",
+            "$schema": "wf5/rotation/v3",
             "status": "rotated",
             "anchors": ["COX1", "COX2"],
             "contigs": [{
@@ -839,6 +839,7 @@ class TestBuildMetadataAndBundle(unittest.TestCase):
             "status": "rotated",
             "anchors": ["COX1", "COX2"],
             "contigs": rotation["contigs"],
+            "plant_pt_frame": None,
         })
         import os
         os.chdir(self.dir)
@@ -854,7 +855,23 @@ class TestBuildMetadataAndBundle(unittest.TestCase):
         self.assertIsNone(collate.rotation_section({}))
         section = collate.rotation_section({"status": "no_anchor"})
         self.assertEqual(
-            section, {"status": "no_anchor", "anchors": [], "contigs": []})
+            section, {"status": "no_anchor", "anchors": [], "contigs": [],
+                      "plant_pt_frame": None})
+        frame = {"lsc": "oriented", "ssc": "swapped"}
+        self.assertEqual(
+            collate.rotation_section(
+                {"status": "framed", "plant_pt_frame": frame}
+            )["plant_pt_frame"], frame)
+
+    def test_isoform_placeholder_is_not_published(self):
+        iso_dir = self.dir / "iso"
+        iso_dir.mkdir()
+        (iso_dir / ".keep").touch()
+        self.assertEqual(collate.isoform_files(None), [])
+        self.assertEqual(collate.isoform_files(iso_dir), [])
+        (iso_dir / "path1.fasta").write_text(">path1\nA\n")
+        self.assertEqual(
+            collate.isoform_files(iso_dir), [iso_dir / "path1.fasta"])
 
     def test_case9_missing_malformed_zero_byte_inputs(self):
         args = self._args(

@@ -124,11 +124,12 @@
 
         "rotation": {
             "type": ["object", "null"],
-            "description": "ROTATE_TARGET's rotation.json (schema wf5/rotation/v2): whether each circular animal_mt contig was rotated to start at an anchor gene (COX1 first), and why not when it was not. Each contig also carries a `tandem` record (status not_tested, single, collapsed or unresolved) saying whether a contig that held the genome several times in a row was cut back to one copy; length_bp is the output length and input_length_bp the length before any collapse. Null when the stage did not run.",
+            "description": "ROTATE_TARGET's rotation.json (schema wf5/rotation/v3): whether each circular animal_mt contig was rotated to start at an anchor gene (COX1 first), and why not when it was not. Each contig also carries a `tandem` record (status not_tested, single, collapsed or unresolved) saying whether a contig that held the genome several times in a row was cut back to one copy; length_bp is the output length and input_length_bp the length before any collapse. `plant_pt_frame` records how a canonical plastome was turned to the conventional orientation: lsc (oriented, reversed or no_anchor), ssc (oriented, swapped or no_anchor), the anchor gene used for each, and whether the assembly graph's links support the region junctions; null for other targets and for plastomes that passed through. Null when the stage did not run.",
             "properties": {
                 "status": { "type": ["string", "null"] },
                 "anchors": { "type": "array" },
-                "contigs": { "type": "array" }
+                "contigs": { "type": "array" },
+                "plant_pt_frame": { "type": ["object", "null"] }
             }
         },
 

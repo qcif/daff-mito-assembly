@@ -6,7 +6,7 @@
 `ORGANELLE_MAP`'s path2 panel, the report's rotation line and specs
 §3.6, §3.8 and spec/plastid-canonicalisation.md.
 
-**Status:** not started. **Precondition:** none. Independent of tasks
+**Status:** complete (2026-12-30). **Precondition:** none. Independent of tasks
 79 and 80. Best landed before task 83_per_position_depth_track.md, so
 the depth track is drawn in the final frame from the start.
 
@@ -252,4 +252,64 @@ confirm a single forward diagonal along the LSC. Record in Outcomes.
 
 ## Outcomes
 
-_(fill in on completion)_
+Completed 2026-12-30.
+
+### Junction check (§3.0): C4 was wrong, and is fixed
+
+There are four junctions, not three: the circle also closes IRa → LSC.
+On `INT-PLANT-01-pt` none of them matched a GFA link. Flye had stored the
+IR edge reading SSC → LSC, and C4 wrote it as if it read LSC → SSC, so
+both IR copies were backwards. The only 3-edge graphs on disk are from
+this fixture (two distinct Flye outputs, same links). No client
+`plant_pt` assembly was available to check.
+
+Evidence that does not use the links:
+
+| Check | Before | After |
+|---|---|---|
+| Reads (of 3,000) spanning each junction by 500 bp a side | 0, 0, 0, 0 | 130, 135, 129, 128 |
+| Alignment to *Datura stramonium* NC_018117.1 | 71.6 % identity, broken | one forward block, 13–155,276, 99.6 % |
+
+C4 now orients the IR from the links (spec/plastid-canonicalisation.md
+§6.2, cases 11–15) and records `ir_reversed`, `junctions` and
+`junctions_supported`. **Canonical `plant_pt` assemblies made before this
+task may have the same fault.** tasks/todo.md has an item to re-run one.
+
+### Anchors (§1): changed from the suggestions
+
+Measured on the 82 plastomes of the `plant_pt` recruitment panel written
+LSC–IRb–SSC–IRa; figures are in spec §3.6.
+
+- LSC: `psbA` −, `matK` −, `rps3` −. `rpl2` is usually in the IR and
+  `rps19` often is, so neither is used.
+- SSC: `ndhF` −, `ccsA` +, `psaC` −. `ycf1` is not used because its best
+  hit often falls in the IR. RefSeq holds both SSC orientations; `ndhF`
+  is on − in 45 of 59, so the convention is a majority.
+
+### Choices the brief left open
+
+- `status` is `framed` when the frame was applied, or `no_anchor` when no
+  LSC anchor was found. The SSC decision is still made in that case.
+- `rotation.json` is now `wf5/rotation/v3` (adds `plant_pt_frame`).
+- `ROTATE_TARGET` also takes C4's isoforms, so that a withheld
+  substitution still ships them as diagnostics (spec §3.6 step 5).
+- COLLATE copies only `*.fasta` from the isoform directory, so `.keep`
+  does not reach the bundle.
+- Graph links that do not support the junctions give a report warning; the
+  sample is not failed.
+- Region lengths that do not match the sequence raise an error.
+
+### Results
+
+- `INT-PLANT-01-pt`: LSC `oriented` (`psbA`), SSC `swapped` (`ndhF`),
+  `link_consistent`; `psbA` at 507–1567 on −. All six barcodes pass with
+  the same identity and length as before; only `ndhF` moved, with the SSC.
+- Other plastomes: single forward diagonal along the LSC against
+  *Nicotiana tabacum* (NC_001879.2, one block at 96.2 %) and *Panax
+  ginseng* (NC_006290.1).
+- Integration: all 166 assertions pass. Stub, mixed-branch and all-fail
+  stub runs pass.
+- 1,147 unit tests pass; C4, C13, `collate.py` and `report.py` are at
+  100 % branch coverage; flake8 clean.
+- Both map panels draw correctly. `ycf1` crosses the SSC/IRa boundary, so
+  it is absent from the path2 panel, as spec §3.6 describes.
