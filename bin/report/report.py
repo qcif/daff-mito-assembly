@@ -869,22 +869,10 @@ ROTATION_NO_ANCHOR = (
     'arbitrary origin.'
 )
 ROTATION_NOT_CIRCULAR = 'Not rotated: contig is linear.'
-FRAME_LSC_ORIENTED = 'LSC orientation set by {gene}{action}.'
-FRAME_LSC_REVERSED = ' (reversed to match convention)'
 FRAME_LSC_NO_ANCHOR = (
     'LSC orientation not set: no anchor gene found; coordinates follow '
     'Flye\'s arbitrary choice.'
 )
-FRAME_SSC_ORIENTED = (
-    'SSC orientation set by {gene}{action}; the other orientation is '
-    'equally real and is kept as the alternative isoform.'
-)
-FRAME_SSC_SWAPPED = ' (swapped to match convention)'
-FRAME_SSC_NO_ANCHOR = (
-    'SSC orientation not set: no anchor gene found; both isoforms are '
-    'equally valid.'
-)
-FRAME_PREFIX = 'Oriented to the conventional plastome frame. '
 FRAME_BAD_JUNCTIONS = (
     'The assembly graph does not confirm how the plastome regions (LSC, '
     'IR, SSC) join. Sequence and genes at the region boundaries may be '
@@ -931,39 +919,20 @@ def tandem_line(c: dict):
 
 
 def frame_lines(frame: dict) -> list:
-    """Messages for a reoriented plastome: one line for the two
-    orientation choices, plus a warning when the graph links do not
-    support its junctions."""
-    lsc_found = frame.get('lsc') != 'no_anchor'
-    if lsc_found:
-        lsc = FRAME_PREFIX + FRAME_LSC_ORIENTED.format(
-            gene=frame.get('lsc_anchor'),
-            action=(
-                FRAME_LSC_REVERSED if frame.get('lsc') == 'reversed'
-                else ''))
-    else:
-        lsc = FRAME_LSC_NO_ANCHOR
-    if frame.get('ssc') == 'no_anchor':
-        ssc = FRAME_SSC_NO_ANCHOR
-    else:
-        ssc = FRAME_SSC_ORIENTED.format(
-            gene=frame.get('ssc_anchor'),
-            action=(
-                FRAME_SSC_SWAPPED if frame.get('ssc') == 'swapped'
-                else ''))
-    lines = [{
-        'text': f'{lsc} {ssc}',
-        'severity': 'info' if lsc_found else 'warning',
-    }]
+    """Warnings for a reoriented plastome: no LSC anchor gene, or graph
+    links that do not support its junctions. Success adds no message."""
+    texts = []
+    if frame.get('lsc') == 'no_anchor':
+        texts.append(FRAME_LSC_NO_ANCHOR)
     if frame.get('junctions') == 'link_inconsistent':
-        lines.append({'text': FRAME_BAD_JUNCTIONS, 'severity': 'warning'})
-    return lines
+        texts.append(FRAME_BAD_JUNCTIONS)
+    return [{'text': text, 'severity': 'warning'} for text in texts]
 
 
 def rotation_lines(metadata: dict) -> list:
     """Messages per circular target contig: its rotation (task 76 §3.5)
-    and any tandem collapse (task 75), or a plastome's orientation;
-    nothing for targets with none configured."""
+    and any tandem collapse (task 75), or a plastome's orientation
+    warnings; nothing for targets with none configured."""
     rotation = metadata.get('rotation') or {}
     if rotation.get('plant_pt_frame'):
         return frame_lines(rotation['plant_pt_frame'])

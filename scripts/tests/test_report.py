@@ -1535,37 +1535,22 @@ class TestAssemblyView(unittest.TestCase):
                 line["text"] in warned, line["severity"] == "warning")
         return lines
 
-    def test_plastome_frame_oriented(self):
-        lines = self._frame_lines()
-        self.assertEqual(lines, [{
-            "text": "Oriented to the conventional plastome frame. LSC "
-                    "orientation set by psbA. SSC orientation set by ndhF; "
-                    "the other orientation is equally real and is kept as "
-                    "the alternative isoform.",
-            "severity": "info"}])
-
-    def test_plastome_frame_reversed_and_swapped(self):
-        text = self._frame_lines(lsc="reversed", ssc="swapped")[0]["text"]
-        self.assertIn("set by psbA (reversed to match convention).", text)
-        self.assertIn("set by ndhF (swapped to match convention);", text)
-
-    def test_plastome_frame_without_ssc_anchor_is_info(self):
-        line, = self._frame_lines(ssc="no_anchor", ssc_anchor=None)
-        self.assertEqual(line["severity"], "info")
-        self.assertIn("both isoforms are equally valid", line["text"])
+    def test_plastome_frame_success_adds_no_message(self):
+        for frame in (
+                {}, {"lsc": "reversed", "ssc": "swapped"},
+                {"ssc": "no_anchor", "ssc_anchor": None},
+                {"junctions": "not_checked"}):
+            self.assertEqual(self._frame_lines(**frame), [])
 
     def test_plastome_frame_without_lsc_anchor_is_warning(self):
         line, = self._frame_lines(lsc="no_anchor", lsc_anchor=None)
         self.assertEqual(line["severity"], "warning")
         self.assertIn("LSC orientation not set", line["text"])
-        self.assertNotIn("Oriented to the conventional", line["text"])
 
     def test_plastome_unsupported_junctions_are_a_warning(self):
-        lines = self._frame_lines(junctions="link_inconsistent")
-        self.assertEqual(
-            [x["severity"] for x in lines], ["info", "warning"])
-        self.assertIn("does not confirm", lines[1]["text"])
-        self.assertEqual(len(self._frame_lines(junctions="not_checked")), 1)
+        line, = self._frame_lines(junctions="link_inconsistent")
+        self.assertEqual(line["severity"], "warning")
+        self.assertIn("does not confirm", line["text"])
 
     def test_rotation_notes_sit_under_genome_annotation_buttons(self):
         metadata = self._rotation_metadata({

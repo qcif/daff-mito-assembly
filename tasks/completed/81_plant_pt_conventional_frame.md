@@ -297,6 +297,9 @@ LSC–IRb–SSC–IRa; figures are in spec §3.6.
   does not reach the bundle.
 - Graph links that do not support the junctions give a report warning; the
   sample is not failed.
+- The report's orientation line (§3.4) was removed at the user's request
+  after review. The explanation is in docs/plastome_orientation.md. Only
+  the two warnings remain: no LSC anchor, and unsupported junctions.
 - Region lengths that do not match the sequence raise an error.
 
 ### Results
