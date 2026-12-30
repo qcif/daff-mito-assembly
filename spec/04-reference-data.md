@@ -113,8 +113,10 @@ the panel and recruited 100 % of the reads that map to the sample's own
 contigs on every clean sample tested; level 20 would drop 32 genomes. See task
 68_animal_mt_microsatellite_recruitment.md for the evidence.
 
-Masking does not fix the gate's basis: it still counts whole recruited reads,
-so a sample can read higher than its true depth (tasks/todo.md, Recruitment).
+Masking removes most repeat-driven reads but not all of them. The gate also
+counts only aligned bases for `animal_mt`, so a long nuclear read with a short
+hit adds little to the estimate
+([§2.1.2](02-stages.md#212-estimation-formula)).
 
 ### 4.2 RefSeq organelle DBs (for `BLAST_VALIDATE`)
 

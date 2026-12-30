@@ -6,5 +6,6 @@
     "coverage_basis": "target_assigned",
     "min_estimated_cov": 15,
     "max_estimated_cov": 30,
-    "min_sibling_organelle_fraction": 0.50
+    "min_sibling_organelle_fraction": 0.5,
+    "expected_subsampled": false
 }

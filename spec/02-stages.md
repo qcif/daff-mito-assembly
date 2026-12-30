@@ -44,11 +44,11 @@ floor** (terminal — do not attempt assembly).
 Config-driven table (default values below; overridable via
 `params.coverage_limits.<assembly_target>`):
 
-| Assembly target | Nominal size (for coverage denominator) | HARD MIN cov | WARN cov | MAX cov | Notes |
-|---|---|---|---|---|---|
-| `plant_pt` | 150 kb | 10× | 30× | 500× | Plastid — small, very high copy. MAX generous but capped to keep the metaFlye graph tractable. |
-| `plant_mt` | 400 kb | 10× | 30× | 300× | Plant mitogenome — larger, medium copy, recombinant structure. Coverage more variable across taxa; MAX slightly tighter. |
-| `animal_mt` | 17 kb | 10× | 30× | 300× | Tight organelle, high per-cell copy — MAX is generous because Flye handles small circles well up to a few hundred ×. |
+| Assembly target | Nominal size (for coverage denominator) | Basis ([§2.1.2](#212-estimation-formula)) | HARD MIN cov | WARN cov | MAX cov | Notes |
+|---|---|---|---|---|---|---|
+| `plant_pt` | 150 kb | `read` | 10× | 30× | 500× | Plastid — small, very high copy. MAX generous but capped to keep the metaFlye graph tractable. |
+| `plant_mt` | 400 kb | `read` | 10× | 30× | 300× | Plant mitogenome — larger, medium copy, recombinant structure. Coverage more variable across taxa; MAX slightly tighter. |
+| `animal_mt` | 17 kb | `aligned` | 3× | 30× | 300× | Tight organelle, high per-cell copy — MAX is generous because Flye handles small circles well up to a few hundred ×. HARD MIN is lower than the plant targets' because the `aligned` basis reads close to true depth ([§2.1.6](#216-provenance-of-the-two-floors)). |
 
 One row per target flows through the pipeline independently, so limits
 apply directly per run without any cross-organelle gating logic.
@@ -63,12 +63,45 @@ samples this section exists to rescue ([rule 18](../CONSTITUTION.md)).
 ### 2.1.2 Estimation formula
 
 ```
-estimated_cov = total_recruited_bases / nominal_organelle_size
+estimated_cov = counted_bases / nominal_organelle_size
 ```
 
-`total_recruited_bases` from `seqkit stats -T` on the RECRUIT output. No
-mapping-based coverage estimate here — we don't have an assembly yet, and
-counting bases against the nominal size is the standard pre-assembly proxy.
+What is counted is per-target config,
+`params.coverage_limits.<target>.basis`:
+
+| `basis` | `counted_bases` | `coverage_basis` recorded |
+|---|---|---|
+| `aligned` | For each target-assigned read, only the bases that align to the declared panel (merged across alignment blocks, the metric of [§3.7.2](03-organelles.md#372-aligned-fraction-is-merged-across-all-alignment-blocks)) | `target_aligned` |
+| `read` | The full length of each target-assigned read | `target_assigned` (target has a sibling panel) or `total_recruited` (it has none) |
+
+"Target-assigned" is defined in
+[§2.1.5](#215-sibling-organelle-carry-over-in-the-estimate). C2 maps the
+recruited reads to the declared panel for every target, so both figures
+are available whichever decides.
+
+**Why `aligned`.** A read is recruited if any part of it aligns to the
+panel. Counting it whole lets a 10 kb nuclear read with a 200 bp
+microsatellite or NUMT count as 10 kb of organelle. On client sample
+R3-barcode20 the whole-read estimate was 76× (`ok`) against a true depth
+of about 23×; aligned bases give 25× (`low_coverage`).
+
+**Defaults.** `animal_mt` uses `aligned`. The plant targets stay on
+`read` for now, although their aligned figure is also the more accurate
+one ([§2.1.6](#216-provenance-of-the-two-floors)). Their 10× floor was
+set for the whole-read estimate, and the change is large: `plant_mt`'s
+fixture would go from 28.5× to 5.8× and a client `plant_pt` sample
+(barcode21) from 13.3× to 7.6×, turning both from `low_coverage` into
+`fail`. Switching them needs plant floors set on the aligned basis
+first ([§9 item 2](07-open-questions.md#9-fine-tuning-post-prototype-benchmarking)).
+
+`sample_status.json` always records `total_recruited_bases`,
+`target_assigned_bases`, `target_merged_aligned_bases`, and
+`estimated_cov_by_basis` (the estimate each of the three would give;
+null where the panel mapping was unavailable), plus `configured_basis`
+and the `coverage_basis` that decided
+([rule 16](../CONSTITUTION.md)). Subsampling uses the same estimate:
+`frac = MAX / estimated_cov`, and the post-subsample figure is the
+estimate scaled by the realised fraction of bases kept.
 
 ### 2.1.3 Decision matrix
 
@@ -199,21 +232,27 @@ estimated_cov = target_assigned_bases / nominal_organelle_size
 
 Sibling map is the one C3 applies
 ([§3.7.1](03-organelles.md#371-homology-is-measured-against-sibling-panels-too)):
-`plant_mt` ↔ `plant_pt`; `animal_mt` has no sibling and is unaffected.
+`plant_mt` ↔ `plant_pt`; `animal_mt` has no sibling, so every read that
+aligns to its panel is target-assigned. Where the target's basis is
+`aligned` ([§2.1.2](#212-estimation-formula)), the same split's
+`target_merged_aligned_bases` is the decision figure instead; no second
+mapping is run.
 Ties fall to the sibling — a read equally explained by both organelles is
 not evidence of target depth ([rule 18](../CONSTITUTION.md)). Subsampling
 is unchanged: `seqtk sample` still draws uniformly from the whole pool, so
 the realised reduction applies to the target-assigned fraction too.
 
 `sample_status.json` records `coverage_basis`, `total_recruited_bases`,
-`target_assigned_bases`, `sibling_assigned_bases`,
-`sibling_organelle_fraction`, and `sibling_panels_scored`, so an auditor
-can see both the corrected estimate and what it corrected for.
+`target_assigned_bases`, `target_merged_aligned_bases`,
+`sibling_assigned_bases`, `sibling_organelle_fraction`, and
+`sibling_panels_scored`, so an auditor can see both the corrected
+estimate and what it corrected for.
 
 **Fallback.** Where a required `.mmi` is absent from the bundle or
 minimap2 fails, C2 warns to stderr, records `coverage_basis:
-"total_recruited"` with `sibling_panels_scored: []`, and estimates from
-the whole pool as before. A degraded reference bundle must not fail the
+"total_recruited"` with `sibling_panels_scored: []` and null
+`target_assigned_bases` / `target_merged_aligned_bases`, and estimates
+from the whole pool, whatever basis is configured. A degraded reference bundle must not fail the
 sample ([principle 8](../CONSTITUTION.md)).
 
 **Post-assembly cross-check.** C3 additionally reports
@@ -258,21 +297,60 @@ threshold — the depth below which the operator should not trust
 completeness — and not as a hard cut. Note that four loci including an
 intact `COX1` still came out, which is precisely the result worth keeping.
 
-**The estimate is optimistic near the floor.** `estimated_cov` divides total
-recruited bases by nominal size ([§2.1.2](#212-estimation-formula)) and so
-assumes even tiling. `barcode06`'s 26.18× estimate corresponded to **6×**
-actual depth on the assembled contig. The gap widens as depth falls, because
-sparse reads clump. **A gate value of 10× therefore does not mean 10× usable
-depth** — it is a floor on the proxy, and the proxy over-reads at exactly the
-point it matters most.
+**How the estimate compares with true depth.** Measured on client
+`animal_mt` samples (task 79; recruited reads against the masked
+`v2026.10` panel; true depth is the median per-base depth of cleaned
+reads mapped back to the sample's own target contig, counting alignments
+of at least 1 kb or half the read at 80 % identity or better):
 
-**The hard floor (10×) has no supporting data yet.** It is set from first
-principles: below roughly 10× of an already-optimistic proxy there is not
-enough overlap for Flye to build a graph, so the compute is wasted rather
-than merely unproductive. Nothing has been run at 10–20× on this pipeline.
-The value is deliberately permissive — the cost of setting it too low is a
-wasted assembly attempt on a doomed sample, while the cost of setting it too
-high is discarding a recoverable `COX1`, and those costs are not symmetric.
+| Sample | Whole reads | Aligned bases | True depth | Aligned / true |
+|---|---|---|---|---|
+| `barcode05` | 123.4× | 86.7× | 59× | 1.5 |
+| `barcode06` | 13.1× | 5.8× | 4× (5 alignments) | 1.5 |
+| `barcode13` | 960× | 895× | 1146× | 0.8 |
+| R3-`barcode20` | 76.4× | 24.6× | 23× | 1.1 |
+
+The whole-read estimate ran 0.8–3.3× true depth; the aligned estimate
+runs 0.8–1.5×. The integration fixtures agree (recruited reads mapped
+back with base-level alignment):
+
+| Fixture | Whole reads | Aligned bases | True depth | Aligned / true |
+|---|---|---|---|---|
+| `INT-ANIMAL-01` | 573.4× | 148.1× | 116× | 1.3 |
+| `INT-PLANT-01-pt` | 254.1× | 146.1× | 154× | 0.9 |
+| `INT-PLANT-01-mt` | 28.5× | 5.8× | 6× | 1.0 |
+
+Two biases remain and pull in opposite directions.
+Aligned bases still include short repeat or NUMT hits on nuclear reads,
+and a partial assembly is shorter than the nominal size, so the estimate
+can read high. Where the sample's genome does not align to any panel
+record (the AT-rich control region, or genes too divergent from every
+representative) aligned bases under-count, so an under-referenced taxon
+can read low. These samples do not show which dominates.
+
+**The floors pre-date the `aligned` basis.** The 26.18× and 143× figures
+above are whole-read estimates on the unmasked panel. On the current
+basis the same two samples read 5.8× and 87×, so the supporting
+observation for the warn floor now says only that it lies between
+those; 30× is kept.
+
+**The `animal_mt` hard floor (3×) has one supporting observation.**
+`barcode06` assembles at an aligned estimate of 5.8× (true depth about
+4×) and yields four loci including `COX1`, so a 10× floor on this basis
+would discard a known-recoverable sample. The floor is there to skip
+assembly where it clearly cannot work, since Flye needs overlapping
+reads to build any contig; it is not a quality gate. Barcode quality is
+checked downstream, and everything below the warn floor carries the
+`low_coverage` warning. 3× leaves `barcode06` a margin of about two;
+samples with essentially no organelle reads (`barcode08` 0.14×,
+`barcode14` 0.20×) still fail. The cost of setting it too low is a wasted
+assembly attempt on a doomed sample, while the cost of setting it too
+high is discarding a recoverable `COX1`, and those costs are not
+symmetric.
+
+**The plant hard floor (10×) has no supporting data.** It applies to the
+whole-read basis, which over-reads, and is set from first principles.
+Nothing has been run at 10–20× on a plant target.
 
 ## 2.2 Custom logic components
 
@@ -296,7 +374,7 @@ a `.nf` script, promote it into `bin/` and add an entry here.
 |---|---|---|---|---|---|
 | C1 | `parse_samplesheet.py` | `wf5/samplesheet:<tag>` (thin Python + `pandas`/`csv` + `pyyaml`) | [§2 stage 0](#2-stage-detail) | CSV validation beyond nf-schema's reach: `sample_id` uniqueness across the sheet, pipe-split of `reads`, reads classification (relative path or allow-listed `az://` URI; local absolute paths, other schemes and mixed sheets rejected with actionable errors; `--data-dir-set` flag, no filesystem access), entries emitted verbatim — resolution to `Path`s and the existence check happen on the launcher in `main.nf`, `assembly_target` normalisation + enum check `{animal_mt, plant_pt, plant_mt}`, ISO 8601 date warning-not-fail. Emits a normalised JSON array that Nextflow `splitJson`-consumes into the per-sample channel. | [§0](00-overview.md#0-input-sample-sheet) |
 | C1b | `intake_reads.py` | shares the `neoformit/daff-wf5-scripts` image (Python stdlib only; `VALIDATE_SAMPLESHEET` moved onto it too, closing the unpinned `python:3.12-slim` TODO) | [§2 stage 0](#2-stage-detail) | Per-sample intake check, run inside `PARSE_SAMPLESHEET` (the single consumer of raw reads). For each input file in samplesheet order: gzip detected by magic bytes, whole stream decompressed (truncation, corruption or trailing garbage = `gzip_stream`), then four-line FASTQ structure checked (`truncated_record`, `length_mismatch`, `bad_header`, `bad_separator`, `empty`). Reading stops at a file's first error; every file is still checked. If all pass, writes one gzip FASTQ (gzip inputs byte-concatenated, plain inputs compressed) and `intake.json` (`wf5/intake/v2`: `status` `valid` or `invalid`, per-file records/bytes/error, `total_records`, plus a sample-level `duplicates` block). **Duplicate read IDs** are tracked across every input file of the sample (ID = first header token, without `@`; each ID keeps a short digest of sequence + quality). A repeat with the same digest is *identical* and the sample stays `valid` with `dedup_required: true` (repaired by `DEDUPLICATE`); a repeat with a different sequence or quality is *conflicting* and makes the sample `invalid` (`conflicts` names the file, count and an example ID; C6 words it as `invalid_input`). A structural error wins: duplicates are reported only for a structurally valid sample. **Always exits 0** once `intake.json` is written; an `invalid` verdict is data and `COLLATE` (C6) classifies it `invalid_input`. | [§2.1.4](#214-cross-sample-failure-isolation) |
-| C2 | `coverage_gate.py` | `wf5/coverage-gate:<tag>` (Python stdlib only + `seqkit`/`seqtk`/`minimap2` in `PATH`) | [§2 stage 6](#2-stage-detail) | Reads `seqkit stats -T` output, splits the recruited pool by organelle panel where the target has a sibling ([§2.1.5](#215-sibling-organelle-carry-over-in-the-estimate)), computes `estimated_cov = target_assigned_bases / nominal_organelle_size` from the per-target limits table, executes the four-branch decision (soft-fail / degraded passthrough / passthrough / subsample — [§2.1.3](#213-decision-matrix)), invokes `seqtk sample -s $seed` when subsampling, and writes `sample_status.json` + `coverage.json`. **Always exits 0** so a coverage decision is data, not a Nextflow error ([§2.1.4](#214-cross-sample-failure-isolation)); a missing sibling index degrades to a whole-pool estimate rather than failing the sample. `minimap2` is in the image from task 25 — C2 is no longer stdlib+`seqkit`/`seqtk` only, and now takes the reference bundle as a staged input. | [§2.1](#21-coverage-gate-2-stage-6) |
+| C2 | `coverage_gate.py` | `wf5/coverage-gate:<tag>` (Python stdlib only + `seqkit`/`seqtk`/`minimap2` in `PATH`) | [§2 stage 6](#2-stage-detail) | Reads `seqkit stats -T` output, maps the recruited pool to the declared panel and any sibling panel and splits it by panel ([§2.1.5](#215-sibling-organelle-carry-over-in-the-estimate)), computes `estimated_cov` on the target's configured basis (`--basis`, aligned bases or whole reads — [§2.1.2](#212-estimation-formula)) from the per-target limits table, executes the four-branch decision (soft-fail / degraded passthrough / passthrough / subsample — [§2.1.3](#213-decision-matrix)), invokes `seqtk sample -s $seed` when subsampling, and writes `sample_status.json` + `coverage.json`. **Always exits 0** so a coverage decision is data, not a Nextflow error ([§2.1.4](#214-cross-sample-failure-isolation)); a missing panel index degrades to a whole-pool estimate rather than failing the sample. `minimap2` is in the image from task 25 — C2 is no longer stdlib+`seqkit`/`seqtk` only, and now takes the reference bundle as a staged input. | [§2.1](#21-coverage-gate-2-stage-6) |
 | C3 | `bin_target.py` | `wf5/bin-target:<tag>` (Python + `biopython` + `pysam`/`mappy` for GFA/BAM parsing) | [§2 stage 9](#2-stage-detail) | Per-contig classification per [§3.7](03-organelles.md#37-target-binning-criteria-per-assembly-target): (a) merged-interval aligned fraction + identity vs the declared panel (`${assembly_target}.mmi`), (b) the declared panel out-scoring every sibling organelle panel, with (c) coverage as the dominance ranking among admitted candidates and (d) longest-ORF as a recorded diagnostic only. Thresholds are per-target ([§3.7.6](03-organelles.md#376-revised-per-target-criteria)). Selects the dominant target contig (all candidates for `plant_mt`), records secondaries in a diagnostic TSV, and records circularity from Flye's `circ.` column with end-overlap fallback ([§3.7.4](03-organelles.md#374-circularity-comes-from-flye-not-from-end-overlap)). | [§3.3](03-organelles.md#33-specific-issues-and-decisions), [§3.7](03-organelles.md#37-target-binning-criteria-per-assembly-target), [§9 item 10](07-open-questions.md#9-fine-tuning-post-prototype-benchmarking) |
 | C4 | `plastid_canonicalise.py` — in-house implementation of the algorithm in [§3.6](03-organelles.md#36-plastid-quadripartite-canonicalisation), specified in full by [plastid-canonicalisation.md](plastid-canonicalisation.md). | shares `wf5/bin-target:<tag>` (invoked by C3 on the plant-cp branch) | [§2 stage 9](#2-stage-detail), plant-cp branch only | Parses Flye's `assembly_graph.gfa`, classifies edges by length + depth (LSC = longest, IR = deepest, SSC = remainder for the 3-edge case), emits `path1.fasta` and `path2.fasta` for the two SSC-orientation isoforms. Handles the 1-edge (resolved circle passthrough) and N≠3 (diagnostic-only) cases explicitly. Written in-house from the algorithm specification. | [§3.6](03-organelles.md#36-plastid-quadripartite-canonicalisation) |
 | C5 | `validate_barcodes.py` | `wf5/barcode-validate:<tag>` (Python + `biopython`) | [§2 stage 13](#2-stage-detail) | **Subsets** stage 12's `cds.gff` to the loci named in `assets/loci.json` (canonical symbol match via the alias table in `assets/organelle_gene_sets.json`, task 77), then validates each: per-locus length check, ORF check under the target-appropriate NCBI genetic-code table (table 11 for `plant_pt`, table 1 for `plant_mt`, table 2/5 clade-trial for `animal_mt` — independent of, and not necessarily equal to, C9's per-sample selection below), internal-stop check, protein-identity threshold. Emits `barcodes.fasta` (`pass` and `partial` loci) + a per-locus `validation.tsv` recording pass/partial/fail reasons for every panel locus, including `not_found`. **Does not run miniprot and does not re-derive coordinates** — it consumes stage 12's alignment, which is what keeps a barcode identical to (or, for a `partial`, a verbatim sub-span of) the annotated feature. Redundant panel hits collapse to one locus per gene by the shared `annotation_gff.cluster_loci` (same function as C8; task 63): hits are keyed on the canonical gene symbol (the alias table folds `cox3`, `COIII` and `COX3` to one gene) and share a locus only when they are on the same contig and strand and an exon of one overlaps an exon of the other, so a hit lying in another's intron, or the same gene in the other inverted-repeat copy, is a separate locus. A winner whose exons overlap a better winner of the same gene on the opposite strand is dropped as an antisense artifact. **Single-copy targets** (`--single-copy`, from `params.annotate.<target>.single_copy`; task 78): after clustering, only each gene's best locus (by `annotation_gff.split_single_copy`, the same function C8 uses) is validated, so a barcode is always cut from the annotated primary. Secondaries never reach `validation.tsv`. **`animal_mt` clade trial** ([§3.3](03-organelles.md#33-specific-issues-and-decisions)): attempts NCBI tables 2 (vertebrate) and 5 (invertebrate) per locus, picks the one with a valid ORF, records the chosen table in metadata. **Partial recovery** (task 51, [brief.md §7](brief.md)): a locus that clears the length and identity floors but fails the internal-stop check under every configured table is not dropped outright when the stop sits in a short, isolated stretch — the longest stop-free stretch (same codon-block segmentation the CIGAR-aware ORF check already uses) is shipped as an explicitly labelled `partial`, provided it is at least `params.barcode_partial_min_nt` nt (default 100; 0 disables the rescue) and maps to a single CDS exon (a rescue that would span an exon junction fails instead of guessing a spliced sub-range). `n_internal_stops`, `source_start`/`source_end`/`source_length_nt` record the full picture alongside the emitted span. | [§3.2](03-organelles.md#32-per-stage-parameter-selection), [§3.3](03-organelles.md#33-specific-issues-and-decisions) |

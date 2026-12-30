@@ -96,6 +96,12 @@ def validateParams() {
                 + "and warn_cov (advisory floor) instead — see spec "
                 + "§2.1.1.")
         }
+        if (!(limits.basis in ['aligned', 'read'])) {
+            error (
+                "ERROR: params.coverage_limits.${target}.basis must be "
+                + "'aligned' or 'read' (got '${limits.basis}') — see spec "
+                + "§2.1.2.")
+        }
         if (limits.hard_min_cov > limits.warn_cov) {
             error (
                 "ERROR: hard_min_cov must not exceed warn_cov for "
