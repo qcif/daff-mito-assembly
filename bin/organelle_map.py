@@ -49,10 +49,10 @@ and muted so they cannot be mistaken for genes, and never labelled as
 barcodes. The report's "Show duplicates" switch reveals the group with
 CSS. The standalone SVG has no script, so it shows primaries only.
 
-Never raises past ``main()`` -- a rendering defect must not fail the
-sample (CONSTITUTION principle 8); on any error the process still exits
-0, leaving an empty output file for the report's existing "not yet
-available" fallback (``bin/report/report.py``'s ``_read_svg``).
+A rendering defect exits non-zero with a traceback, so the task's logs
+are kept under ``errors/ORGANELLE_MAP/``. It cannot fail the sample: the
+map is an optional input to COLLATE (spec §2.1.4). An annotation with
+nothing to draw is not an error; it leaves an empty output file.
 """
 
 import argparse
@@ -910,15 +910,9 @@ def main() -> int:
     parser.add_argument('--out', required=True, type=Path)
     args = parser.parse_args()
 
-    try:
-        run(
-            args.gff, args.annotation_summary, args.bin_metadata, args.out,
-            args.locus_panel, args.assembly_target)
-    except Exception as exc:  # noqa: BLE001 -- diagnostic must not fail
-        print(
-            f'organelle_map: {args.sample_id}: {exc}', file=sys.stderr)
-        args.out.write_text('')
-
+    run(
+        args.gff, args.annotation_summary, args.bin_metadata, args.out,
+        args.locus_panel, args.assembly_target)
     return 0
 
 

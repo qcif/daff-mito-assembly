@@ -21,8 +21,8 @@ Cases:
   9. render_svg: wedge geometry — large-arc branch, minimum-wedge-width
      branch, +/- strand ring placement, tooltip with/without alt_genes
      and score fields.
- 10. main(): end-to-end success, and the catch-all exception path still
-     exits 0 and leaves an empty file.
+ 10. main(): end-to-end success; a failure raises and writes no output;
+     nothing to draw leaves an empty file and exits 0.
  11. (task 54 §5.4) load_locus_panel / cluster_loci barcode-panel
      labelling: case-insensitive match, per-target panel selection,
      primary-gene-only (never alt_genes), tRNA/rRNA never labelled,
@@ -992,10 +992,27 @@ class MainTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn('data-barcode="1"', out.read_text())
 
-    def test_main_catches_exceptions_and_exits_0(self):
+    def test_main_raises_on_failure_and_writes_nothing(self):
         out = self.tmp / "out.svg"
         argv = [
             "organelle_map.py", "--gff", str(self.tmp / "missing.gff"),
+            "--sample-id", "S1", "--out", str(out),
+        ]
+        old_argv = sys.argv
+        sys.argv = argv
+        try:
+            with self.assertRaises(FileNotFoundError):
+                om.main()
+        finally:
+            sys.argv = old_argv
+        self.assertFalse(out.exists())
+
+    def test_main_with_nothing_to_draw_is_not_an_error(self):
+        out = self.tmp / "out.svg"
+        argv = [
+            "organelle_map.py", "--gff", str(_write(self.tmp, "a.gff", "")),
+            "--annotation-summary", str(_write(self.tmp, "s.json", "")),
+            "--bin-metadata", str(_write(self.tmp, "b.json", "")),
             "--sample-id", "S1", "--out", str(out),
         ]
         old_argv = sys.argv

@@ -637,7 +637,7 @@ def join_or(items) -> str:
 def diagnostic_record(name, path, sample_id, bundle) -> dict:
     """Whether one diagnostic picture exists and, if not, why. A
     missing file means a stage failed; an empty one means the renderer
-    caught its own error or had nothing to draw."""
+    had nothing to draw."""
     exists = bool(path) and Path(path).is_file()
     present = exists and Path(path).stat().st_size > 0
     label, stages = DIAGNOSTIC_STAGES[name]

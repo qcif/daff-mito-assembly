@@ -177,11 +177,15 @@ so both joins were made optional as planned.
 
 **Choices the brief left open**
 
-- **Two reasons, not one.** `organelle_map.py` catches its own errors and
-  exits 0 with an empty file, so most map defects leave no
-  `errors/ORGANELLE_MAP/` log. A missing file is recorded as "stage
-  failed" with the log path; an empty file as "ran but drew nothing",
-  with no log path.
+- **Renderers now fail normally** (approved by the user, 2026-12-30).
+  `organelle_map.py` and `annotate_graph_svg.py annotate` caught their
+  own errors and exited 0, so their logs never reached `errors/`. The
+  graph script also passed on BandageNG's unlabelled SVG, which was
+  recorded as present. Both now exit non-zero with a traceback, which is
+  safe because the joins are optional.
+- **Two reasons, not one.** A missing file is recorded as "stage failed"
+  with the log path. An empty file means there was nothing to draw and
+  is recorded as "ran but drew nothing", with no log path.
 - **The graph reason names all three stages** in its chain. `COLLATE`
   only sees that the SVG is absent, not which stage failed.
 - **`not_applicable`** is stored as the value of `unavailable_reason`.
@@ -203,6 +207,10 @@ right-only. The filters after the two new joins now remove these.
 `ext.stub_failure` hook in the two stubs instead. The `COLLATE` stub now
 creates the three deliverables when a target was assembled.
 
+**End-of-run warning.** It said every affected sample has status `error`
+or `invalid_input`, which is wrong for a failed picture or NanoPlot
+report. The wording now covers both.
+
 **Verification**
 
 - Unit tests pass, `bin/` at 100 % branch coverage; flake8 clean.
@@ -211,6 +219,9 @@ creates the three deliverables when a target was assembled.
 - Local check, not in CI: with `EXTRACT_BARCODES` failing for STUB-02
   while its graph and map succeed, STUB-02 is `error` and never reaches
   `COLLATE`.
+- Local check, not in CI: malformed bin metadata through the real
+  `ORGANELLE_MAP` process leaves its traceback in
+  `errors/ORGANELLE_MAP/<sample_id>.err`.
 - The new integration assertion was exercised on saved integration
   bundles with one picture removed. **The full integration run was not
   done.**
@@ -219,6 +230,3 @@ creates the three deliverables when a target was assembled.
 
 - Nextflow 26.04 rejects the repo's config (`Unexpected input: 'if'`, the
   `WF5_AZURE_POOL` block). Use `NXF_VER=25.04.0` locally.
-- The end-of-run console warning says affected samples have status
-  `error` or `invalid_input`. That is not so for a failed picture or
-  NanoPlot report.

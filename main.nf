@@ -571,8 +571,10 @@ workflow.onComplete {
         log.warn(
             "\n" + '=' * 72 + "\n" +
             "WF5 WARNING: ${ignored} task(s) failed and were ignored.\n" +
-            "The affected samples are listed in run-report.html and " +
-            "run_manifest.json\n(status 'error' or 'invalid_input'). " +
+            "Samples that could not finish are listed in run-report.html " +
+            "and run_manifest.json\n(status 'error' or 'invalid_input'). " +
+            "Samples that only lost a report picture or\nread QC keep " +
+            "their status, and their report.html gives the reason.\n" +
             "Logs for the failed tasks are in ${params.outdir}/errors/.\n" +
             "To list the failed tasks with their sample tags:\n" +
             "  nextflow log ${workflow.runName} -f name,status,workdir " +
