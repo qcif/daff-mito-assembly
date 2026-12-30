@@ -47,18 +47,22 @@ under ``errors/ANNOTATE_GRAPH_SVG/``. It cannot fail the sample: the
 graph is an optional input to COLLATE (spec §2.1.4). The unlabelled
 input SVG is not passed on, since its placeholder colours could be
 misread as binning buckets. A sentinel with no matching path, or a path with no
-matching sentinel, are both warnings to stderr, not errors. A missing,
+matching sentinel, are both logged as warnings, not errors. A missing,
 empty or malformed ``bin_metadata.json`` is not an exception at all --
-it degrades to the all-neutral output above.
+it degrades to the all-neutral output above, with a log message.
 """
 
 import argparse
+import logging
 import re
 import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 import contig_bucket
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 # Neutral display colour every sentinel fill is rewritten to -- a mid
 # grey that reads clearly against BandageNG's white background/black
@@ -87,12 +91,19 @@ def parse_gfa_segments(gfa_path) -> list:
     """Segment names in file order -- GFA `S` records, tab-separated,
     column 2. Order is the determinism anchor for sentinel allocation."""
     segments = []
+    skipped = logs.SkippedRecords(gfa_path)
     with open(gfa_path) as fh:
-        for raw_line in fh:
+        for line_no, raw_line in enumerate(fh, 1):
             fields = raw_line.rstrip('\n').split('\t')
-            if len(fields) < 2 or fields[0] != 'S':
+            if fields[0] != 'S':
+                continue
+            if len(fields) < 2:
+                skipped.add(line_no, (
+                    'S row has no segment name; the segment will be '
+                    'unlabelled'))
                 continue
             segments.append(fields[1])
+    skipped.finish()
     return segments
 
 
@@ -116,6 +127,7 @@ def write_sentinel_csv(sentinels: list, out_path) -> None:
 def run_allocate(gfa_path, out_path) -> None:
     segments = parse_gfa_segments(gfa_path)
     write_sentinel_csv(allocate_sentinels(segments), out_path)
+    LOG.info('Finished: colours allocated to %d segment(s)', len(segments))
 
 
 # ── contig traversal (assembly_info.txt graph_path) ────────────────
@@ -130,13 +142,18 @@ def parse_graph_path_column(assembly_info_path) -> dict:
     skipped -- seen in real fixture data (`INT-ANIMAL-01`: `*,5,*`)."""
     traversal = {}
     if not assembly_info_path or not Path(assembly_info_path).is_file():
+        LOG.info('No assembly info: segments will not name their contigs')
         return traversal
+    skipped = logs.SkippedRecords(assembly_info_path)
     with open(assembly_info_path) as fh:
-        for raw_line in fh:
-            if raw_line.startswith('#'):
+        for line_no, raw_line in enumerate(fh, 1):
+            if raw_line.startswith('#') or not raw_line.strip():
                 continue
             fields = raw_line.rstrip('\n').split('\t')
             if len(fields) < 8:
+                skipped.add(line_no, (
+                    f'expected 8 columns, got {len(fields)}; the contig is '
+                    'missing from the graph labels'))
                 continue
             contig_name = fields[0]
             for entry in fields[7].split(','):
@@ -146,9 +163,14 @@ def parse_graph_path_column(assembly_info_path) -> dict:
                 try:
                     edge_num = int(entry.lstrip('-+'))
                 except ValueError:
+                    skipped.add(line_no, (
+                        f'{contig_name} graph_path entry {entry!r} is not an '
+                        'edge number; that segment is not linked to the '
+                        'contig'))
                     continue
                 segment = f'edge_{edge_num}'
                 traversal.setdefault(segment, set()).add(contig_name)
+    skipped.finish()
     return traversal
 
 
@@ -300,7 +322,7 @@ def load_bin_classifications(bin_metadata_path) -> dict:
 
 def run_annotate(
     svg_path, sentinels_csv_path, assembly_info_path, out_path,
-    sample_id: str, bin_metadata_path=None,
+    bin_metadata_path=None,
 ) -> None:
     svg_text = strip_xml_prolog(Path(svg_path).read_text())
     sentinels = read_sentinel_csv(sentinels_csv_path)
@@ -308,22 +330,31 @@ def run_annotate(
     contig_classifications = load_bin_classifications(bin_metadata_path)
 
     def warn(msg):
-        print(f'annotate_graph_svg: {sample_id}: {msg}', file=sys.stderr)
+        LOG.warning('%s', msg)
 
     annotated = annotate_svg(
         svg_text, sentinels, contig_traversal, contig_classifications, warn)
     Path(out_path).write_text(annotated)
+    LOG.info('Finished: %s', logs.fields(
+        segments=len(sentinels),
+        labelled=annotated.count(' data-node="'),
+        coloured_by_bin=annotated.count(' data-bucket="')))
 
 
 def read_sentinel_csv(path) -> list:
     sentinels = []
+    skipped = logs.SkippedRecords(path)
     with open(path) as fh:
         next(fh, None)  # header
-        for raw_line in fh:
+        for line_no, raw_line in enumerate(fh, 2):
             fields = raw_line.rstrip('\n').split(',')
             if len(fields) != 2:
+                skipped.add(line_no, (
+                    f'expected 2 columns, got {len(fields)}; the segment '
+                    'will be unlabelled'))
                 continue
             sentinels.append((fields[0], fields[1]))
+    skipped.finish()
     return sentinels
 
 
@@ -347,16 +378,23 @@ def main() -> int:
     p_annotate.add_argument('--sample-id', required=True)
     p_annotate.add_argument('--bin-metadata', type=Path, default=None)
     p_annotate.add_argument('--out', required=True, type=Path)
+    logs.add_arguments(p_allocate)
+    logs.add_arguments(p_annotate)
 
     args = parser.parse_args()
+    logs.configure('annotate_graph_svg', args.sample_id, args.log_file)
 
     if args.command == 'allocate':
+        LOG.info('Started: %s', logs.fields(command='allocate', gfa=args.gfa))
         run_allocate(args.gfa, args.out)
         return 0
 
+    LOG.info('Started: %s', logs.fields(
+        command='annotate', svg=args.svg, sentinels=args.sentinels,
+        bin_metadata=args.bin_metadata))
     run_annotate(
         args.svg, args.sentinels, args.assembly_info, args.out,
-        args.sample_id, args.bin_metadata,
+        args.bin_metadata,
     )
     return 0
 

@@ -10,8 +10,11 @@
 process BIN_TARGET {
     tag          "${meta.sample_id}"
     label        'process_medium'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/bin_target",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(assembly), path(gfa), path(info)
@@ -24,12 +27,14 @@ process BIN_TARGET {
     // (and task 44_organelle_map.md for isoforms) can `join` them
     // per-sample — a bare `path(...)` output can't be joined at all.
     tuple val(meta), path("plastid_isoforms/"), optional: true, emit: isoforms
+    path "logs/BIN_TARGET.log", emit: log
 
     script:
     def codes = params.genetic_code_tables[meta.assembly_target].join(',')
     def th    = params.bin_target_thresholds[meta.assembly_target]
     """
     bin_target.py \\
+        --log-file logs/BIN_TARGET.log \\
         --assembly ${assembly} \\
         --assembly-info ${info} \\
         --gfa ${gfa} \\
@@ -50,6 +55,8 @@ process BIN_TARGET {
 
     stub:
     """
+    mkdir -p logs
+    touch logs/BIN_TARGET.log
     touch target.fasta secondaries.tsv bin_metadata.json
     """
 }

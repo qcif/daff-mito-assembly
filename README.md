@@ -7,6 +7,19 @@ The workflow assembles mitochondrial or plastid genomes from Nanopore skim-seque
 
 - [How plastomes are oriented](docs/plastome_orientation.md) (`plant_pt`)
 
+## Logs
+
+- `<outdir>/<sample_id>/logs/` has one log per step that ran our own
+  scripts for that sample. Look for `WARNING` lines to see input that was
+  skipped or replaced by a fallback.
+- `<outdir>/logs/` has the logs of the two steps that serve the whole run,
+  `VALIDATE_SAMPLESHEET` and `RUN_REPORT`.
+- `<outdir>/errors/<PROCESS>/` has the logs of failed tasks. It exists only
+  if a task failed.
+
+`logs` and `errors` therefore cannot be used as a `sample_id` in the
+samplesheet, in any letter case.
+
 ## Debugging the report renderer
 
 `bin/render_report.py` can be run/debugged directly in VS Code against a real

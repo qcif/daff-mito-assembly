@@ -12,8 +12,11 @@
 process ORGANELLE_MAP {
     tag          "${meta.sample_id}"
     label        'process_low'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/annotation",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(gff), path(annotation_summary), path(bin_metadata)
@@ -21,10 +24,12 @@ process ORGANELLE_MAP {
 
     output:
     tuple val(meta), path("${meta.sample_id}.map.svg"), emit: map
+    path "logs/ORGANELLE_MAP.log", emit: log
 
     script:
     """
     organelle_map.py \\
+        --log-file logs/ORGANELLE_MAP.log \\
         --gff ${gff} \\
         --annotation-summary ${annotation_summary} \\
         --bin-metadata ${bin_metadata} \\
@@ -38,6 +43,8 @@ process ORGANELLE_MAP {
     // ext.stub_failure: a shell command injected by the failure tests.
     """
     ${task.ext.stub_failure ?: ''}
+    mkdir -p logs
+    touch logs/ORGANELLE_MAP.log
     touch ${meta.sample_id}.map.svg
     """
 }

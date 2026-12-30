@@ -21,10 +21,14 @@ Always exits 0 (CONSTITUTION rule 8).
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
 from annotation_gff import parse_annotation_gff, parse_attrs
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 SCHEMA = "wf5/annotation-summary/v6"
 
@@ -42,7 +46,9 @@ def parse_blast_tsv(path: Path) -> dict:
     Malformed/truncated rows are skipped with a warning, not fatal."""
     best = {}
     if not path.exists():
+        LOG.warning("%s does not exist: no CDS feature gets a score", path)
         return best
+    skipped = logs.SkippedRecords(path)
     with open(path) as fh:
         for line_no, raw_line in enumerate(fh, 1):
             line = raw_line.rstrip("\n")
@@ -50,12 +56,9 @@ def parse_blast_tsv(path: Path) -> dict:
                 continue
             fields = line.split("\t")
             if len(fields) != len(BLAST_COLUMNS):
-                print(
-                    f"WARNING: skipping malformed blast line {line_no} "
-                    f"in {path}: expected {len(BLAST_COLUMNS)} columns, "
-                    f"got {len(fields)}",
-                    file=sys.stderr,
-                )
+                skipped.add(line_no, (
+                    f"expected {len(BLAST_COLUMNS)} columns, got "
+                    f"{len(fields)}; a score may be lost"))
                 continue
             qseqid, sseqid, pident, qcovhsp, _evalue, bitscore = fields
             try:
@@ -63,11 +66,8 @@ def parse_blast_tsv(path: Path) -> dict:
                 qcovhsp = float(qcovhsp)
                 bitscore = float(bitscore)
             except ValueError as exc:
-                print(
-                    f"WARNING: skipping malformed blast line {line_no} "
-                    f"in {path}: {exc}",
-                    file=sys.stderr,
-                )
+                skipped.add(
+                    line_no, f"{qseqid}: {exc}; a score may be lost")
                 continue
             current = best.get(qseqid)
             if current is None or (bitscore, pident) > (
@@ -76,6 +76,7 @@ def parse_blast_tsv(path: Path) -> dict:
                     "pident": pident, "qcovhsp": qcovhsp,
                     "bitscore": bitscore, "sseqid": sseqid,
                 }
+    skipped.finish()
     return best
 
 
@@ -144,6 +145,14 @@ def run(
     summary["cds_scores"] = cds_scores(features, scores_by_id)
     out_summary.write_text(json.dumps(summary, indent=2) + "\n")
 
+    unscored = [f for f in features if f["id"] not in scores_by_id]
+    LOG.info("CDS features: %s", logs.fields(
+        scored=len(features) - len(unscored), unscored=len(unscored)))
+    if unscored:
+        LOG.info(
+            "No blastp hit for: %s",
+            ", ".join(f"{f['gene']} ({f['id']})" for f in unscored))
+
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
@@ -152,12 +161,17 @@ def main() -> int:
     p.add_argument("--blast-tsv", type=Path, required=True)
     p.add_argument("--out-gff", type=Path, required=True)
     p.add_argument("--out-summary", type=Path, required=True)
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure("annotation_scores", args.sample_id, args.log_file)
+    LOG.info("Started: %s", logs.fields(
+        merged_gff=args.merged_gff, blast_tsv=args.blast_tsv))
 
     run(
         args.merged_gff, args.annotation_summary, args.blast_tsv,
         args.out_gff, args.out_summary,
     )
+    LOG.info("Finished: wrote %s", args.out_gff)
     return 0
 
 

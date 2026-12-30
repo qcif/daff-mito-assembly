@@ -27,9 +27,14 @@ selection entirely (task 38 §3).
 
 import argparse
 import json
+import logging
 import shutil
 import sys
 from pathlib import Path
+
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 SCHEMA = "wf5/genetic-code-selection/v1"
 
@@ -55,38 +60,41 @@ def parse_attrs(field: str) -> dict:
 
 def parse_best_scores(path: Path) -> dict:
     """Return {gene: best_alignment_score} from a miniprot GFF3's
-    mRNA rows. Malformed or unusable rows are skipped with a stderr
-    warning rather than aborting (CONSTITUTION rule 8)."""
+    mRNA rows. Malformed or unusable rows are skipped with a warning
+    rather than aborting (CONSTITUTION rule 8)."""
     best = {}
+    skipped = logs.SkippedRecords(path)
     with open(path) as fh:
         for line_no, raw_line in enumerate(fh, 1):
             line = raw_line.rstrip("\n")
             if not line or line.startswith("#"):
                 continue
             fields = line.split("\t")
-            if len(fields) != 9 or fields[2] != "mRNA":
+            if len(fields) != 9:
+                skipped.add(line_no, (
+                    f"expected 9 columns, got {len(fields)}; a hit may be "
+                    "missing from this table's score"))
+                continue
+            if fields[2] != "mRNA":
                 continue
             try:
                 score = float(fields[5])
             except ValueError:
-                print(
-                    f"WARNING: skipping malformed mRNA line {line_no} "
-                    f"in {path}: non-numeric score {fields[5]!r}",
-                    file=sys.stderr,
-                )
+                skipped.add(line_no, (
+                    f"non-numeric score {fields[5]!r}; the hit is missing "
+                    "from this table's score"))
                 continue
             attrs = parse_attrs(fields[8])
             target = attrs.get("Target")
             if not target:
-                print(
-                    f"WARNING: skipping mRNA line {line_no} in {path}: "
-                    "no Target attribute",
-                    file=sys.stderr,
-                )
+                skipped.add(line_no, (
+                    "no Target attribute; the hit is missing from this "
+                    "table's score"))
                 continue
             gene = gene_from_target(target)
             if score > best.get(gene, float("-inf")):
                 best[gene] = score
+    skipped.finish()
     return best
 
 
@@ -126,10 +134,17 @@ def main() -> int:
         "--max-intron", type=int, required=True,
         help="miniprot -G value the candidates were produced with")
     p.add_argument("--out-json", type=Path, required=True)
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure("select_genetic_code", args.sample_id, args.log_file)
+    LOG.info("Started: %s", logs.fields(
+        candidates=",".join(args.candidate), max_intron=args.max_intron))
 
     candidates = [parse_candidate_arg(c) for c in args.candidate]
     winner, records = select(candidates)
+    for record in records:
+        LOG.info("Table %d: %s", record["table"], logs.fields(
+            total_score=record["total_score"], genes=record["n_genes"]))
 
     shutil.copyfile(winner["gff"], args.out_gff)
 
@@ -141,6 +156,7 @@ def main() -> int:
         "candidates": records,
     }
     args.out_json.write_text(json.dumps(result, indent=2) + "\n")
+    LOG.info("Finished: table %d selected", winner["table"])
     return 0
 
 

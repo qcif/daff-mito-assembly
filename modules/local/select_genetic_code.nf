@@ -7,8 +7,11 @@
 process SELECT_GENETIC_CODE {
     tag          "${meta.sample_id}"
     label        'process_low'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/cds",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(target_fasta), path(candidate_gffs)
@@ -16,6 +19,7 @@ process SELECT_GENETIC_CODE {
     output:
     tuple val(meta), path("${meta.sample_id}.cds.gff"),
           path("genetic_code.json"), emit: selected
+    path "logs/SELECT_GENETIC_CODE.log", emit: log
 
     script:
     def max_intron = params.miniprot_max_intron[meta.assembly_target]
@@ -26,6 +30,8 @@ process SELECT_GENETIC_CODE {
         CANDIDATES="\$CANDIDATES --candidate \${T}:\${f}"
     done
     select_genetic_code.py \${CANDIDATES} \\
+        --log-file logs/SELECT_GENETIC_CODE.log \\
+        --sample-id ${meta.sample_id} \\
         --out-gff ${meta.sample_id}.cds.gff \\
         --max-intron ${max_intron} \\
         --out-json genetic_code.json
@@ -33,6 +39,8 @@ process SELECT_GENETIC_CODE {
 
     stub:
     """
+    mkdir -p logs
+    touch logs/SELECT_GENETIC_CODE.log
     touch ${meta.sample_id}.cds.gff genetic_code.json
     """
 }

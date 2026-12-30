@@ -348,11 +348,22 @@ sections are unscheduled backlog.
 ### From task 73
 
 - A public example samplesheet with `az://` reads for wf5.yml's '?' link.
-- Capture logs of `VALIDATE_SAMPLESHEET` / `RUN_REPORT` (`terminate`
-  strategy bypasses the closure) if operators ask for them.
 - Run the forced-failure stub on Azure (`run-wf5-azure.sh --stub` with
   `-c tests/stub/inject_filtlong_failure.config`) to confirm the blob →
   local log copy.
+
+### From task 88
+
+- **`-resume` can repeat attributes in `organelle_annotation.gff`.**
+  `JOIN_ANNOTATION_SCORES` gives its outputs the same names as its staged
+  inputs, so it writes through the symlinks into `ANNOTATE`'s work dir. On
+  a resumed run it scores the already scored file again, and each CDS gets
+  `pident`, `qcovhsp` and `bitscore` twice. Seen on INT-ANIMAL-01 and
+  INT-PLANT-01-pt. Uninterrupted runs are not affected. Write to new names,
+  or stage the inputs under other names.
+- `ANNOTATE` lists MITOS2's `result.gff` files with `find -printf`, which
+  the MITOS2 image's BusyBox `find` does not support. The list never
+  reaches `mitos.log` and the usage text fills `.command.err`.
 
 ## From task 64 (§7 follow-up)
 

@@ -28,9 +28,7 @@ branch coverage per CONSTITUTION.md rule 14.
 """
 
 import argparse
-import contextlib
 import importlib.util
-import io
 import json
 import sys
 import tempfile
@@ -409,12 +407,11 @@ class TestCaseMatrix(BaseCase):
             "MP000001", seqid, 1, len(seq), "+", "ACC1_COX1", 0.9)
         gff_lines = [good[0], "not\ta\tvalid\tgff\tline"] + [good[1]]
 
-        stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
+        with self.assertLogs(level="WARNING") as log:
             out_fasta, _coords, tsv = self._run(
                 gff_lines, {seqid: seq}, ["COX1"], "animal_mt", [2, 5])
 
-        self.assertIn("WARNING", stderr.getvalue())
+        self.assertIn("cds.gff line", log.output[0])
         self.assertEqual(self._tsv_rows(tsv)[0]["status"], "pass")
 
     def test_case14_exit_code_zero_every_case(self):
@@ -510,11 +507,10 @@ class TestParserEdgeCases(unittest.TestCase):
             "contig_1\tminiprot\tmRNA\tNOTANINT\t30\t100\t+\t.\t"
             "ID=MP1;Identity=0.9;Target=ACC1_COX1 1 10\n",
         )
-        stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
+        with self.assertLogs(level="WARNING") as log:
             records = vb.parse_gff(gff)
         self.assertEqual(records, [])
-        self.assertIn("WARNING", stderr.getvalue())
+        self.assertIn("cds.gff line", log.output[0])
 
     def test_cluster_by_locus_merges_overlapping_reps(self):
         # Two representative hits for the same gene at overlapping
