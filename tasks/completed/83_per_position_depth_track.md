@@ -281,10 +281,11 @@ The plant ratios are high because those targets still count whole reads
 **Verification**
 
 - 1,321 unit tests pass, `bin/` at 100 % branch coverage; flake8 clean.
-- Plain stub run and all four failure-injection cases pass. The
+- Plain stub run and all five failure-injection cases pass. The
   diagnostic case now also fails `TARGET_DEPTH`.
-- Full integration run on Nextflow 25.04.0; all assertions pass. The run
-  was interrupted after assembly and finished with `-resume`.
+- Full integration run on Nextflow 25.04.0; all assertions pass. It was
+  repeated after merging task 88, and the assemblies, barcodes,
+  annotations, metadata and depth figures were identical.
 - Reports for all three targets checked by eye.
 
 **Noticed, not changed**
