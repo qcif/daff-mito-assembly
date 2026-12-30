@@ -83,6 +83,13 @@ TAB_TEMPLATES = {
     "Barcodes": "components/barcodes.html",
 }
 
+# The tab that shows each optional diagnostic.
+DIAGNOSTIC_TABS = {
+    "graph_svg": "Assembly",
+    "organelle_map_svg": "Assembly",
+    "depth_track": "Validation",
+}
+
 STATUS_LABELS = {
     "ok": "OK",
     "low_coverage": "Low coverage (warned partial result)",
@@ -823,10 +830,10 @@ def build_warnings(metadata: dict) -> list:
             'text': unavailable,
         })
 
-    for text in unavailable_diagnostics(metadata).values():
+    for name, text in unavailable_diagnostics(metadata).items():
         warnings.append({
             'severity': 'info',
-            'tab': 'Assembly',
+            'tab': DIAGNOSTIC_TABS[name],
             'text': text,
         })
 

@@ -2606,6 +2606,20 @@ class TestReadDepth(unittest.TestCase):
         self.assertNotIn("subsampled to", page)
         self.assertNotIn("inverted-repeat copies", page)
 
+    def test_section_is_last_in_the_validation_tab(self):
+        _, page = self._render(self._metadata())
+        self.assertEqual(page.count('id="read-depth"'), 1)
+        pane = page[page.index('id="tab-1"'):page.index('id="tab-2"')]
+        self.assertLess(
+            pane.index("<h3>Homology</h3>"), pane.index('id="read-depth"'))
+        self.assertIn("charted in the Validation tab", page)
+
+    def test_no_section_without_an_assembly(self):
+        for status in ("fail", "no_assembly", "invalid_input"):
+            with self.subTest(status=status):
+                self.assertNotIn(
+                    'id="read-depth"', _render(base_metadata(status)))
+
     def test_subsampled_fraction_is_stated(self):
         _, page = self._render(self._metadata(), fraction=0.507)
         self.assertIn("subsampled to 50.7%", page)
@@ -2795,6 +2809,11 @@ class TestDiagnosticNotices(unittest.TestCase):
         "organelle_map_svg": 'id="map-unavailable"',
         "depth_track": 'id="depth-unavailable"',
     }
+    TABS = {
+        "graph_svg": "Assembly",
+        "organelle_map_svg": "Assembly",
+        "depth_track": "Validation",
+    }
 
     def _metadata(self, reasons, status="ok"):
         return base_metadata(status, diagnostics={
@@ -2810,7 +2829,7 @@ class TestDiagnosticNotices(unittest.TestCase):
                 for other, other_id in self.IDS.items():
                     self.assertEqual(other_id in page, other == name)
                 self.assertIn(
-                    {"severity": "info", "tab": "Assembly",
+                    {"severity": "info", "tab": self.TABS[name],
                      "text": self.REASON},
                     report_mod.build_warnings(metadata))
                 self.assertEqual(

@@ -314,6 +314,9 @@ sections are unscheduled backlog.
   chloroplast reads (100-360x) flatten the 5x baseline. Consider cutting
   the axis and labelling the peaks.
 - (task 83, 2026-12-31) A depth ring on the organelle map, if wanted.
+- (task 83, 2026-12-31) **`plant_mt` reports name MITOS2.** "Annotation
+  cross-checks" lists it for every mitochondrion, but it only runs on
+  `animal_mt`. The same text misspells "independent".
 
 ## Test + CI backlog
 
