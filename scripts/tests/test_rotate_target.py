@@ -486,6 +486,235 @@ class TestTandemFixtures(TandemMixin, unittest.TestCase):
         self.assertEqual(out, seq)
 
 
+LSC_ANCHORS = [("psbA", "-"), ("matK", "-")]
+SSC_ANCHORS = [("ndhF", "-"), ("ccsA", "+")]
+LSC_LEN, IR_LEN, SSC_LEN = 900, 300, 200
+
+
+def same_circle(a, b):
+    return is_cyclic_shift(a, b) or is_cyclic_shift(a, rt.revcomp(b))
+
+
+class PlastomeMixin:
+    def setUp(self):
+        self.lsc = make_seq(LSC_LEN, seed=11)
+        self.ir = make_seq(IR_LEN, seed=12)
+        self.ssc = make_seq(SSC_LEN, seed=13)
+        self.path1 = self.build(self.lsc, self.ssc)
+        self.path2 = self.build(self.lsc, rt.revcomp(self.ssc))
+        # Anchors on their conventional strands in path1.
+        self.hits = {
+            "psbA": hit("psbA", start=51, end=150, strand="-"),
+            "matK": hit("matK", start=201, end=300, strand="-"),
+            "ndhF": hit("ndhF", start=1211, end=1260, strand="-"),
+            "ccsA": hit("ccsA", start=1291, end=1320, strand="+"),
+        }
+
+    def build(self, lsc, ssc):
+        return lsc + self.ir + ssc + rt.revcomp(self.ir)
+
+    def canon(self, **kwargs):
+        return {"plastid_canonicalisation": {
+            "branch": "canonical", "substitution_applied": True,
+            "lsc_len": LSC_LEN, "ir_len": IR_LEN, "ssc_len": SSC_LEN,
+            "junctions": "link_consistent", **kwargs}}
+
+    def flip(self, gene, start, length):
+        """The anchor hit after its region is reverse-complemented."""
+        h = dict(self.hits[gene])
+        h["start"], h["end"] = (
+            2 * start + length + 1 - h["end"],
+            2 * start + length + 1 - h["start"])
+        h["strand"] = "+" if h["strand"] == "-" else "-"
+        return h
+
+    def lsc_flipped(self, gene):
+        return self.flip(gene, 0, LSC_LEN)
+
+    def ssc_flipped(self, gene):
+        return self.flip(gene, LSC_LEN + IR_LEN, SSC_LEN)
+
+
+class TestPlastomeFrame(PlastomeMixin, unittest.TestCase):
+    def frame(self, seq, hits, meta=None):
+        records, isoforms, rotation = rt.frame_all(
+            [(">path1", seq)], meta or self.canon(), hits,
+            LSC_ANCHORS, SSC_ANCHORS)
+        self.assertTrue(same_circle(seq, records[0][1]) or same_circle(
+            seq, isoforms[1]))
+        return records[0][1], isoforms, rotation
+
+    def check(self, seq, hits, lsc, ssc):
+        out, isoforms, rotation = self.frame(seq, hits)
+        self.assertEqual(out, self.path1)
+        self.assertEqual(isoforms, (self.path1, self.path2))
+        frame = rotation["plant_pt_frame"]
+        self.assertEqual((frame["lsc"], frame["ssc"]), (lsc, ssc))
+        self.assertEqual(frame["lsc_anchor"], "psbA")
+        self.assertEqual(frame["ssc_anchor"], "ndhF")
+        self.assertEqual(frame["junctions"], "link_consistent")
+        self.assertEqual(rotation["status"], "framed")
+        rec, = rotation["contigs"]
+        self.assertEqual(rec["length_bp"], len(seq))
+        self.assertEqual(rec["tandem"]["status"], "not_tested")
+        self.assertEqual(
+            rec["reverse_complemented"], lsc == "reversed")
+
+    def test_already_conventional(self):
+        self.check(
+            self.path1, [self.hits["psbA"], self.hits["ndhF"]],
+            "oriented", "oriented")
+
+    def test_ssc_swapped_only(self):
+        self.check(
+            self.path2, [self.hits["psbA"], self.ssc_flipped("ndhF")],
+            "oriented", "swapped")
+
+    def test_lsc_reversed_turns_the_whole_circle(self):
+        seq = self.build(rt.revcomp(self.lsc), rt.revcomp(self.ssc))
+        self.assertTrue(is_cyclic_shift(self.path1, rt.revcomp(seq)))
+        self.check(
+            seq, [self.lsc_flipped("psbA"), self.ssc_flipped("ndhF")],
+            "reversed", "oriented")
+
+    def test_both(self):
+        seq = self.build(rt.revcomp(self.lsc), self.ssc)
+        self.check(
+            seq, [self.lsc_flipped("psbA"), self.hits["ndhF"]],
+            "reversed", "swapped")
+
+    def test_no_lsc_anchor(self):
+        out, _, rotation = self.frame(self.path1, [self.hits["ndhF"]])
+        self.assertEqual(out, self.path1)
+        self.assertEqual(rotation["status"], "no_anchor")
+        frame = rotation["plant_pt_frame"]
+        self.assertEqual(frame["lsc"], "no_anchor")
+        self.assertIsNone(frame["lsc_anchor"])
+        self.assertEqual(frame["ssc"], "oriented")
+
+    def test_no_ssc_anchor(self):
+        out, isoforms, rotation = self.frame(
+            self.path1, [self.hits["psbA"]])
+        self.assertEqual(out, self.path1)
+        self.assertEqual(isoforms[1], self.path2)
+        self.assertEqual(rotation["status"], "framed")
+        self.assertEqual(rotation["plant_pt_frame"]["ssc"], "no_anchor")
+        self.assertIsNone(rotation["plant_pt_frame"]["ssc_anchor"])
+
+    def test_fallback_anchors(self):
+        out, _, rotation = self.frame(
+            self.path2, [self.hits["matK"], self.ssc_flipped("ccsA")])
+        self.assertEqual(out, self.path1)
+        frame = rotation["plant_pt_frame"]
+        self.assertEqual(
+            (frame["lsc_anchor"], frame["ssc_anchor"], frame["ssc"]),
+            ("matK", "ccsA", "swapped"))
+
+    def test_hit_outside_its_region_is_ignored(self):
+        in_ir = hit("psbA", start=951, end=1050, strand="+", score=900.0)
+        _, _, rotation = self.frame(self.path1, [in_ir, self.hits["matK"]])
+        self.assertEqual(rotation["plant_pt_frame"]["lsc_anchor"], "matK")
+        self.assertEqual(rotation["plant_pt_frame"]["lsc"], "oriented")
+
+    def test_junction_status_is_carried(self):
+        for given, expected in (
+                ("link_inconsistent", "link_inconsistent"),
+                (None, "not_checked")):
+            _, _, rotation = self.frame(
+                self.path1, [], self.canon(junctions=given))
+            self.assertEqual(
+                rotation["plant_pt_frame"]["junctions"], expected)
+
+    def test_passthrough_statuses(self):
+        cases = [
+            (self.canon(branch="non_canonical"), "not_canonical"),
+            (self.canon(substitution_applied=False), "not_canonical"),
+            ({}, "not_canonical"),
+            (self.canon(branch="resolved_circle"), "single_edge"),
+        ]
+        for meta, status in cases:
+            records, isoforms, rotation = rt.frame_all(
+                [(HEADER, self.path2)], meta, list(self.hits.values()),
+                LSC_ANCHORS, SSC_ANCHORS)
+            self.assertEqual(records, [(HEADER, self.path2)])
+            self.assertIsNone(isoforms)
+            self.assertIsNone(rotation["plant_pt_frame"])
+            self.assertEqual(rotation["status"], status)
+            self.assertEqual(rotation["contigs"][0]["status"], status)
+
+    def test_empty_target_is_no_target(self):
+        records, isoforms, rotation = rt.frame_all(
+            [], self.canon(substitution_applied=False), [],
+            LSC_ANCHORS, SSC_ANCHORS)
+        self.assertEqual((records, isoforms), ([], None))
+        self.assertEqual(rotation["status"], "no_target")
+        self.assertEqual(rotation["contigs"], [])
+
+    def test_wrong_segment_lengths_raise(self):
+        with self.assertRaises(ValueError):
+            self.frame(self.path1, [], self.canon(lsc_len=LSC_LEN - 1))
+
+    def test_parse_strand_anchors(self):
+        self.assertEqual(
+            rt.parse_strand_anchors("psbA:-,ccsA:+"),
+            [("psbA", "-"), ("ccsA", "+")])
+        self.assertEqual(rt.parse_strand_anchors(""), [])
+        for bad in ("psbA", "psbA:x", ":-", "psbA:+-"):
+            with self.assertRaises(ValueError):
+                rt.parse_strand_anchors(bad)
+
+
+class TestPlastomeMain(PlastomeMixin, unittest.TestCase):
+    def run_main(self, tmp, meta, isoforms_in=False):
+        (tmp / "t.fasta").write_text(f">path1\n{self.path2}\n")
+        (tmp / "bin.json").write_text(json.dumps(meta))
+        (tmp / "a.gff").write_text("\n".join([
+            gff_line("psbA", 51, 150, "-"),
+            gff_line("ndhF", 1341, 1390, "+")]) + "\n")
+        argv = [
+            "rotate_target.py",
+            "--target-fasta", str(tmp / "t.fasta"),
+            "--bin-metadata", str(tmp / "bin.json"),
+            "--lsc-anchors", "psbA:-,matK:-",
+            "--ssc-anchors", "ndhF:-,ccsA:+",
+            "--gff", f"11:{tmp / 'a.gff'}",
+            "--out-isoforms", str(tmp / "iso"),
+            "--out-fasta", str(tmp / "out.fasta"),
+            "--out-json", str(tmp / "rotation.json"),
+        ]
+        if isoforms_in:
+            (tmp / "c4").mkdir()
+            (tmp / "c4" / "path1.fasta").write_text(">path1\nACGT\n")
+            argv += ["--isoforms-in", str(tmp / "c4")]
+        with mock.patch.object(sys, "argv", argv):
+            self.assertEqual(rt.main(), 0)
+        return json.loads((tmp / "rotation.json").read_text())
+
+    def test_main_reorients_and_writes_isoforms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            data = self.run_main(tmp, self.canon(), isoforms_in=True)
+            self.assertEqual(data["plant_pt_frame"]["ssc"], "swapped")
+            self.assertEqual(
+                rt.read_fasta(tmp / "out.fasta"), [(">path1", self.path1)])
+            self.assertEqual(
+                (tmp / "iso" / "path1.fasta").read_text(),
+                (tmp / "out.fasta").read_text())
+            self.assertEqual(
+                rt.read_fasta(tmp / "iso" / "path2.fasta"),
+                [(">path2", self.path2)])
+
+    def test_main_passthrough_copies_c4_isoforms(self):
+        meta = self.canon(substitution_applied=False)
+        for given, names in (
+                (True, {".keep", "path1.fasta"}), (False, {".keep"})):
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                self.run_main(tmp, meta, isoforms_in=given)
+                self.assertEqual(
+                    {p.name for p in (tmp / "iso").iterdir()}, names)
+
+
 class TestMain(unittest.TestCase):
     def run_main(self, tmp, anchors, gff_text):
         tmp = Path(tmp)
@@ -515,7 +744,7 @@ class TestMain(unittest.TestCase):
             self.assertEqual(records[0][0], HEADER)
             self.assertEqual(records[0][1], seq[100:] + seq[:100])
             data = json.loads((tmp / "rotation.json").read_text())
-            self.assertEqual(data["$schema"], "wf5/rotation/v2")
+            self.assertEqual(data["$schema"], "wf5/rotation/v3")
             self.assertEqual(data["status"], "rotated")
             self.assertEqual(data["anchors"], ["COX1", "COX2"])
             self.assertEqual(

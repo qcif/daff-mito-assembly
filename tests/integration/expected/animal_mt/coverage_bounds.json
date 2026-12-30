@@ -2,7 +2,9 @@
     "organism": "Acyrthosiphon pisum (pea aphid)",
     "source": "SRR8306868",
     "expected_status": "ok",
-    "coverage_basis": "total_recruited",
-    "min_estimated_cov": 350,
-    "max_estimated_cov": 800
+    "coverage_basis": "target_aligned",
+    "min_estimated_cov": 100,
+    "max_estimated_cov": 200,
+    "_comment": "Aligned-base estimate (basis `aligned`, spec 2.1.2): 148.05x on the 2026-12-30 integration run; the whole-read figure was 573.42x. conf/integration.config lowers max_cov to 75 so this fixture exercises the real subsample branch.",
+    "expected_subsampled": true
 }

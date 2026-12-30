@@ -5,5 +5,7 @@
     "coverage_basis": "target_assigned",
     "min_estimated_cov": 150,
     "max_estimated_cov": 400,
-    "max_sibling_organelle_fraction": 0.15
+    "max_sibling_organelle_fraction": 0.15,
+    "_comment": "Whole-read estimate (basis `read`): 254.13x on the 2026-12-30 integration run.",
+    "expected_subsampled": false
 }

@@ -159,10 +159,54 @@ the full implementation specification.
    - Longest edge by sequence length → **LSC**.
    - Deepest edge by read depth (top of `sort -k2 -n -r`) → **IR** (2× coverage betrays it).
    - Remaining edge → **SSC**.
+   - The graph's links (`L` lines) set the IR orientation. One end of the IR joins the LSC and the other the SSC, and Flye may store the edge either way round. Whether all four junctions of the written circle have a matching link is recorded as `junctions`: `link_consistent`, `link_inconsistent` (report warning) or `not_checked` (no links between the edges).
 4. Emit two canonical isoforms:
    - `path1.fasta`: `LSC + IR + SSC + reverse_complement(IR)`
    - `path2.fasta`: `LSC + IR + reverse_complement(SSC) + reverse_complement(IR)`
 5. On the canonical 3-edge branch, `BIN_TARGET` sets its primary `target.fasta` to `path1` and emits both isoforms as `plastid_isoforms/{path1,path2}.fasta`. **Precondition:** the substitution is conditional on C3 having selected at least one `plant_pt` contig (§3.7). Substituting unconditionally lets a sample whose assembly contains no recognisable plastid still emit a confident ~150 kb `target.fasta` — a silent false positive that defeats [principle 7](../CONSTITUTION.md) negative clarity. Where C3 selected nothing, C4 emits its isoforms as diagnostics only, `target.fasta` stays empty, and the disagreement is recorded in `bin_metadata.json` (`plastid_canonicalisation.substitution_applied: false`, `substitution_withheld_reason: "no_c3_selection"`) and surfaced in the report. The emitted sequence's provenance is recorded in the top-level `target_source` field — `c3_selected_contigs` normally, `c4_plastid_path1` when the substitution applied — so an auditor reading `contigs_selected` can tell whether `target.fasta` is that contig or a reconstructed path. Downstream stages (BLAST_VALIDATE, MINIPROT_CDS, EXTRACT_BARCODES, ANNOTATE) consume `target.fasta` unchanged — they are unaware of the plastid quadripartite structure and no plant_pt-specific branch exists inside them. `ORGANELLE_MAP` is the sole exception: when `plastid_isoforms/` is present it renders both isoforms. `bin_metadata.json` records the chosen LSC/IR/SSC edges, their individual lengths (`lsc_len`/`ir_len`/`ssc_len`), the canonicalisation branch, and both total path lengths as the alternative-isoform provenance — task 44_organelle_map.md uses the per-segment lengths to reflect each annotated feature inside the SSC segment (the only segment whose orientation differs between path1 and path2) onto path2's coordinate frame, flipping its strand; a locus with any exon spanning the LSC/SSC or SSC/IR boundary has no valid position in path2's frame and is dropped from that panel only. `ORGANELLE_MAP` also draws the LSC/IRb/SSC/IRa segment ring from the same recorded lengths, on both panels, but only when `lsc + 2·ir + ssc` equals the drawn genome length; otherwise it draws neither the ring nor the path2 panel.
+
+6. Turn the result to the conventional frame (below). This runs in `ROTATE_TARGET` (stage 9a, C13), not in C4.
+
+**Junction check.** C4 used to ignore links and write the IR as Flye
+stored it. On `INT-PLANT-01-pt` that put both IR copies in backwards. No
+read spanned any of the four junctions as written, while 128–135 of 3,000
+reads spanned each one with the IR reversed. Canonical `plant_pt`
+assemblies made before this check may have the same fault. Their
+single-copy regions are correct; the IR direction and the sequence
+across the four region boundaries are not reliable.
+
+**Conventional frame.** Published plastomes are written LSC → IRb → SSC →
+IRa, from the LSC end next to `psbA`. C4 gives that region order, but
+which way round the LSC and SSC read is whatever Flye stored. C13 fixes
+both from anchor genes that miniprot found (`params.rotation_anchors.plant_pt`),
+never from position:
+
+| Decision | Anchors, in priority order (conventional strand) | If the anchor is on the other strand |
+|---|---|---|
+| LSC | `psbA` (−), `matK` (−), `rps3` (−) | reverse-complement the whole circle and cut it at the LSC start again: `rc(LSC) + IR + rc(SSC) + rc(IR)` (`reversed`) |
+| SSC, after the LSC | `ndhF` (−), `ccsA` (+), `psaC` (−) | reverse-complement the SSC only (`swapped`) |
+
+A hit counts only if its midpoint is inside the region being decided.
+Segment order and lengths do not change, so the lengths in
+`bin_metadata.json` stay valid, and `path2` is rebuilt from the new `path1`.
+Both SSC orientations are real. Making the conventional one primary is a
+presentation choice, and the other still ships as the alternative isoform.
+
+The strands were measured on the 82 plastomes in the `plant_pt` recruitment
+panel that are written LSC–IRb–SSC–IRa. Among hits inside the LSC, `psbA`
+is on − in 70 of 75, `matK` in 68 of 73 and `rps3` in 67 of 73. Among hits
+inside the SSC, `ndhF` is on − in 45 of 59, `ccsA` on + in 60 of 74 and
+`psaC` on − in 59 of 72: RefSeq holds both SSC orientations, so this is a
+majority, not a rule. `ccsA` and `psaC` agree with `ndhF` in 49 of 54 and
+47 of 52 genomes, so a fallback normally gives the same answer. They also
+cover lineages that have lost their `ndh` genes. `rpl2` is not used because
+it usually lies in the IR, and `rps19` often does.
+
+If a region has no anchor hit, it is left as C4 wrote it and recorded as
+`no_anchor`. That is a report warning for the LSC only. Non-canonical and
+1-edge graphs pass through unchanged (`not_canonical`, `single_edge`), as
+does an empty target (`no_target`). `rotation.json` holds the result under
+`plant_pt_frame`.
 
 **Edge-count QC signal** is reported explicitly in the per-sample
 `report.html` under the "Assembly quality assessment" section (§6a.2):
@@ -419,11 +463,14 @@ biosecurity, and an approximate origin can split a gene and hide it behind a
 confident-looking frame. The report states which anchor was used.
 
 **Passthrough statuses** (recorded per contig in `rotation.json` and in
-`metadata.json` under `rotation`): `not_configured` (`plant_pt`, `plant_mt`),
+`metadata.json` under `rotation`): `not_configured` (`plant_mt`),
 `no_target` (empty target FASTA), `not_circular` (linear contig; its ends are
 real breaks), `no_anchor` (circular, but no anchor gene found; the report
-warns that coordinates follow Flye's arbitrary origin). `plant_pt` already
-gets a deterministic frame from C4's `path1` ([§3.6](#36-plastid-quadripartite-canonicalisation));
+warns that coordinates follow Flye's arbitrary origin). `plant_pt` uses
+the same two processes in a different mode: C4 already knows the region
+boundaries, so there is nothing to rotate, only two orientations to choose
+([§3.6](#36-plastid-quadripartite-canonicalisation)). The mode follows from
+the shape of the `params.rotation_anchors` entry, not the target name.
 `plant_mt` assemblies are rarely one circle and have no conserved order.
 
 **Why before annotation.** Shifting `cds.gff` coordinates afterwards cannot

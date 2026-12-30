@@ -201,6 +201,7 @@ so both joins were made optional as planned.
 **Isoforms join.** The join is unchanged, but its comment was wrong: a
 plant_pt sample dropped by an essential join could leak its isoforms
 right-only. The filters after the two new joins now remove these.
+The isoforms come from `ROTATE_TARGET` since task 81; the order is the same.
 
 **Failure injection.** `beforeScript` fails before Nextflow creates
 `.command.err`, so no log is copied to `errors/`. The new config uses an

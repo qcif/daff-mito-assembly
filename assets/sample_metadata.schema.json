@@ -59,7 +59,24 @@
             "type": "object",
             "description": "sample_status.json (gate decision) + coverage.json (estimate/subsampling) + recruit_stats.json (RECRUIT), inlined verbatim.",
             "properties": {
-                "gate": { "type": ["object", "null"] },
+                "gate": {
+                    "type": ["object", "null"],
+                    "description": "sample_status.json. Task 79 fields are absent from bundles written before it.",
+                    "properties": {
+                        "coverage_basis": {
+                            "description": "What estimated_cov counted: aligned bases of target reads, whole target reads, or every recruited read whole.",
+                            "enum": ["target_aligned", "target_assigned", "total_recruited"]
+                        },
+                        "configured_basis": { "enum": ["aligned", "read"] },
+                        "estimated_cov_by_basis": {
+                            "type": "object",
+                            "description": "The estimate each coverage_basis would give; null where the panel mapping was unavailable."
+                        },
+                        "total_recruited_bases": { "type": "integer" },
+                        "target_assigned_bases": { "type": ["integer", "null"] },
+                        "target_merged_aligned_bases": { "type": ["integer", "null"] }
+                    }
+                },
                 "estimate": { "type": ["object", "null"] },
                 "recruitment": { "type": ["object", "null"] }
             },
@@ -135,11 +152,12 @@
 
         "rotation": {
             "type": ["object", "null"],
-            "description": "ROTATE_TARGET's rotation.json (schema wf5/rotation/v2): whether each circular animal_mt contig was rotated to start at an anchor gene (COX1 first), and why not when it was not. Each contig also carries a `tandem` record (status not_tested, single, collapsed or unresolved) saying whether a contig that held the genome several times in a row was cut back to one copy; length_bp is the output length and input_length_bp the length before any collapse. Null when the stage did not run.",
+            "description": "ROTATE_TARGET's rotation.json (schema wf5/rotation/v3): whether each circular animal_mt contig was rotated to start at an anchor gene (COX1 first), and why not when it was not. Each contig also carries a `tandem` record (status not_tested, single, collapsed or unresolved) saying whether a contig that held the genome several times in a row was cut back to one copy; length_bp is the output length and input_length_bp the length before any collapse. `plant_pt_frame` records how a canonical plastome was turned to the conventional orientation: lsc (oriented, reversed or no_anchor), ssc (oriented, swapped or no_anchor), the anchor gene used for each, and whether the assembly graph's links support the region junctions; null for other targets and for plastomes that passed through. Null when the stage did not run.",
             "properties": {
                 "status": { "type": ["string", "null"] },
                 "anchors": { "type": "array" },
-                "contigs": { "type": "array" }
+                "contigs": { "type": "array" },
+                "plant_pt_frame": { "type": ["object", "null"] }
             }
         },
 

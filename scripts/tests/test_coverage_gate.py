@@ -162,10 +162,11 @@ def _run_gate(tmp: Path, n_reads: int, fake_run=None,
     argv_map = {
         "reads": str(reads),
         "sample_id": "TEST",
-        # animal_mt has no sibling panel, so the split is skipped and
-        # no reference bundle is read — see SIBLING_PANELS.
+        # No .mmi in tmp, so panel mapping is skipped and the estimate
+        # falls back to total recruited bases.
         "assembly_target": "animal_mt",
         "ref_dir": str(tmp),
+        "basis": "aligned",
         "nominal_size": str(NOMINAL_SIZE),
         "hard_min_cov": str(HARD_MIN_COV),
         "warn_cov": str(WARN_COV),
@@ -513,30 +514,29 @@ class TestSiblingSplit(unittest.TestCase):
         self.assertEqual(hits["r1"], (1000, 500))   # 0-500 merged
         self.assertEqual(hits["r2"], (500, 100))
 
-    # -- estimate_target_bases fallbacks ---------------------------------
+    def test_split_without_sibling_assigns_every_aligned_read(self):
+        split = cg.split_by_panel(
+            {"animal_mt": {"r1": (1000, 50), "r2": (500, 500)}}, "animal_mt")
+        self.assertEqual(split["target_assigned_bases"], 1500)
+        self.assertEqual(split["target_merged_aligned_bases"], 550)
+        self.assertEqual(split["sibling_assigned_bases"], 0)
 
-    def test_no_sibling_panel_defined(self):
-        """animal_mt has no sibling — split skipped, no mapping attempted."""
-        target_bases, scored, split = cg.estimate_target_bases(
-            Path("reads.fq.gz"), self.tmp, "animal_mt", 1)
-        self.assertIsNone(target_bases)
-        self.assertEqual(scored, [])
-        self.assertEqual(split, {})
+    # -- score_panels fallbacks ------------------------------------------
 
     def test_missing_sibling_index_falls_back(self):
         """Sibling .mmi absent → warn, no split, sample continues."""
         (self.tmp / "plant_mt.mmi").write_bytes(b"")   # declared present
-        target_bases, scored, split = cg.estimate_target_bases(
+        scored, split = cg.score_panels(
             Path("reads.fq.gz"), self.tmp, "plant_mt", 1)
-        self.assertIsNone(target_bases)
+        self.assertEqual(split, {})
         self.assertEqual(scored, [])
 
     def test_missing_declared_index_falls_back(self):
         """Declared .mmi absent → same fallback, never a hard failure."""
         (self.tmp / "plant_pt.mmi").write_bytes(b"")
-        target_bases, scored, _ = cg.estimate_target_bases(
+        scored, split = cg.score_panels(
             Path("reads.fq.gz"), self.tmp, "plant_mt", 1)
-        self.assertIsNone(target_bases)
+        self.assertEqual(split, {})
         self.assertEqual(scored, [])
 
     def test_minimap2_failure_falls_back(self):
@@ -548,9 +548,9 @@ class TestSiblingSplit(unittest.TestCase):
             raise subprocess.CalledProcessError(1, cmd)
 
         with patch("coverage_gate.subprocess.run", side_effect=boom):
-            target_bases, scored, _ = cg.estimate_target_bases(
+            scored, split = cg.score_panels(
                 Path("reads.fq.gz"), self.tmp, "plant_mt", 1)
-        self.assertIsNone(target_bases)
+        self.assertEqual(split, {})
         self.assertEqual(scored, [])
 
     def test_split_applied_when_both_panels_present(self):
@@ -569,16 +569,18 @@ class TestSiblingSplit(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0)
 
         with patch("coverage_gate.subprocess.run", side_effect=fake_run):
-            target_bases, scored, split = cg.estimate_target_bases(
+            scored, split = cg.score_panels(
                 Path("reads.fq.gz"), self.tmp, "plant_mt", 4)
 
-        self.assertEqual(target_bases, 1000)          # the mito read only
+        # The mito read only.
+        self.assertEqual(split["target_assigned_bases"], 1000)
         self.assertEqual(scored, ["plant_pt"])
         self.assertEqual(split["sibling_assigned_bases"], 2000)
 
     # -- main() end to end, tools faked ----------------------------------
 
-    def _run_main(self, tmp, fake_run, target="plant_mt", nominal=400000):
+    def _run_main(self, tmp, fake_run, target="plant_mt", nominal=400000,
+                  basis="read"):
         reads = tmp / "input.fastq.gz"
         make_fastq_gz(reads, 10)
         argv = [
@@ -587,6 +589,7 @@ class TestSiblingSplit(unittest.TestCase):
             "--sample-id", "TEST",
             "--assembly-target", target,
             "--ref-dir", str(tmp),
+            "--basis", basis,
             "--nominal-size", str(nominal),
             "--hard-min-cov", str(HARD_MIN_COV),
             "--warn-cov", str(WARN_COV),
@@ -667,7 +670,13 @@ class TestSiblingSplit(unittest.TestCase):
         self.assertEqual(status["coverage_basis"], cg.BASIS_TOTAL_RECRUITED)
         self.assertEqual(status["estimated_cov"], 50.0)
         self.assertEqual(status["sibling_panels_scored"], [])
-        self.assertNotIn("target_assigned_bases", status)
+        self.assertIsNone(status["target_assigned_bases"])
+        self.assertIsNone(status["target_merged_aligned_bases"])
+        self.assertEqual(status["estimated_cov_by_basis"], {
+            "total_recruited": 50.0,
+            "target_assigned": None,
+            "target_aligned": None,
+        })
 
     def test_main_zero_recruited_bases(self):
         """Nothing recruited → no sibling fraction to report, still exits 0."""
@@ -719,6 +728,136 @@ class TestSiblingSplit(unittest.TestCase):
         self.assertEqual(coverage["fraction"], 0.75)
         # Realised reduction 10/200 = 0.05 → 400 × 0.05 = 20x.
         self.assertEqual(coverage["post_subsample_cov"], 20.0)
+
+
+class TestBasis(unittest.TestCase):
+    """`--basis` picks the deciding figure; all figures are recorded."""
+
+    def setUp(self):
+        import tempfile
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmpdir.name)
+        self.mapped = []
+
+    def tearDown(self):
+        self._tmpdir.cleanup()
+
+    def _run(self, hits, recruited, gated=0, **overrides):
+        """Run main() with `hits` = {panel: [paf_line args]}."""
+        for panel in hits:
+            (self.tmp / f"{panel}.mmi").write_bytes(b"")
+
+        def fake_run(cmd, stdout=None, **kwargs):
+            if cmd[0] == "seqkit":
+                total = (gated if Path(cmd[3]).name.startswith("gated")
+                         else recruited)
+                return subprocess.CompletedProcess(
+                    cmd, 0,
+                    stdout="file\tformat\ttype\tnum_seqs\tsum_len\n"
+                           f"in\tFASTQ\tDNA\t2\t{total}\n")
+            if cmd[0] == "minimap2":
+                panel = Path(cmd[-2]).stem
+                self.mapped.append(panel)
+                for record in hits[panel]:
+                    stdout.write(paf_line(*record))
+            return subprocess.CompletedProcess(cmd, 0)
+
+        return _run_gate(self.tmp, 1, fake_run=fake_run, **overrides)
+
+    # 20x of true organelle reads plus one long read with a short hit:
+    # 80x counting whole reads, 21x counting aligned bases.
+    ANIMAL_HITS = {"animal_mt": [
+        ("mito", 340_000, 0, 340_000),
+        ("nuclear", 1_020_000, 500, 17_500),
+    ]}
+    ANIMAL_BASES = 1_360_000
+
+    def test_aligned_basis_ignores_unaligned_tail(self):
+        rc, status, coverage = self._run(self.ANIMAL_HITS, self.ANIMAL_BASES)
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.mapped, ["animal_mt"])
+        self.assertEqual(status["status"], "low_coverage")
+        self.assertEqual(status["estimated_cov"], 21.0)
+        self.assertEqual(status["coverage_basis"], cg.BASIS_TARGET_ALIGNED)
+        self.assertEqual(coverage["coverage_basis"], cg.BASIS_TARGET_ALIGNED)
+        self.assertEqual(status["configured_basis"], "aligned")
+        self.assertEqual(status["target_merged_aligned_bases"], 357_000)
+        self.assertEqual(status["target_assigned_bases"], self.ANIMAL_BASES)
+        self.assertEqual(status["total_recruited_bases"], self.ANIMAL_BASES)
+        self.assertEqual(status["estimated_cov_by_basis"], {
+            "total_recruited": 80.0,
+            "target_assigned": 80.0,
+            "target_aligned": 21.0,
+        })
+
+    def test_read_basis_without_sibling_decides_on_all_bases(self):
+        _, status, _ = self._run(
+            self.ANIMAL_HITS, self.ANIMAL_BASES, basis="read")
+        self.assertEqual(status["status"], "ok")
+        self.assertEqual(status["estimated_cov"], 80.0)
+        self.assertEqual(status["coverage_basis"], cg.BASIS_TOTAL_RECRUITED)
+        self.assertEqual(status["target_merged_aligned_bases"], 357_000)
+
+    PLANT_HITS = {
+        "plant_mt": [("mito", 16_000_000, 0, 8_000_000),
+                     ("plastid", 4_000_000, 0, 100_000)],
+        "plant_pt": [("plastid", 4_000_000, 0, 4_000_000)],
+    }
+
+    def test_aligned_basis_with_sibling_reuses_split(self):
+        _, status, _ = self._run(
+            self.PLANT_HITS, 20_000_000,
+            assembly_target="plant_mt", nominal_size="400000")
+        # One mapping per panel; the sibling's read is left out.
+        self.assertEqual(self.mapped, ["plant_mt", "plant_pt"])
+        self.assertEqual(status["coverage_basis"], cg.BASIS_TARGET_ALIGNED)
+        self.assertEqual(status["estimated_cov"], 20.0)
+        self.assertEqual(status["status"], "low_coverage")
+
+    def test_read_basis_with_sibling_decides_on_assigned_reads(self):
+        _, status, _ = self._run(
+            self.PLANT_HITS, 20_000_000, basis="read",
+            assembly_target="plant_mt", nominal_size="400000")
+        self.assertEqual(status["coverage_basis"], cg.BASIS_TARGET_ASSIGNED)
+        self.assertEqual(status["estimated_cov"], 40.0)
+        self.assertEqual(status["estimated_cov_by_basis"], {
+            "total_recruited": 50.0,
+            "target_assigned": 40.0,
+            "target_aligned": 20.0,
+        })
+
+    def test_aligned_basis_minimap2_failure_falls_back(self):
+        (self.tmp / "animal_mt.mmi").write_bytes(b"")
+
+        def fake_run(cmd, **kwargs):
+            if cmd[0] == "minimap2":
+                raise subprocess.CalledProcessError(1, cmd)
+            return _fake_run(cmd, **kwargs)
+
+        rc, status, _ = _run_gate(self.tmp, 25500, fake_run=fake_run)
+        self.assertEqual(rc, 0)
+        self.assertEqual(status["status"], "ok")
+        self.assertEqual(status["estimated_cov"], 150.0)
+        self.assertEqual(status["coverage_basis"], cg.BASIS_TOTAL_RECRUITED)
+        self.assertEqual(status["configured_basis"], "aligned")
+        self.assertIsNone(status["target_merged_aligned_bases"])
+
+    def test_subsample_uses_aligned_basis(self):
+        """600x whole-read, 400x aligned: the fraction follows 400x."""
+        _, status, coverage = self._run(
+            {"animal_mt": [("mito", 10_200_000, 0, 6_800_000)]},
+            10_200_000, gated=7_650_000)
+        self.assertEqual(status["status"], "ok")
+        self.assertTrue(coverage["subsampled"])
+        self.assertEqual(coverage["pre_subsample_cov"], 400.0)
+        self.assertEqual(coverage["fraction"], 0.75)
+        self.assertEqual(coverage["post_subsample_cov"], 300.0)
+
+    def test_basis_is_required(self):
+        argv = ["coverage_gate.py", "--reads", "r.fq.gz"]
+        with patch.object(sys, "argv", argv), \
+                patch("sys.stderr"), self.assertRaises(SystemExit):
+            cg.main()
 
 
 if __name__ == "__main__":

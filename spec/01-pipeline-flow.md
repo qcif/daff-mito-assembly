@@ -56,7 +56,8 @@ samples.csv
 [9a] ROTATE_ANCHORS → ROTATE_TARGET (C13) ► circular `animal_mt` contigs
    │   reverse-complemented / rotated so COX1 starts at position 1;
    │   a circle that holds the genome twice is collapsed to one copy
-   │   (other targets pass through; §3.8)
+   │   (§3.8). Canonical `plant_pt` plastomes are turned to the
+   │   conventional LSC/SSC orientations (§3.6); others pass through
    ▼
 [11] BLAST_VALIDATE ──────────► per-contig identity to kingdom organelle refs
    │
