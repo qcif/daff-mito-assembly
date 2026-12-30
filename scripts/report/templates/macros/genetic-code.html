@@ -1,7 +1,21 @@
+{% from "macros/badge.html" import render_badge %}
+
 {% macro render_genetic_code(table_id) %}
 {%- if table_id is undefined or table_id is none or table_id == '' -%}
 -
 {%- else -%}
 <span title="{{ table_id | genetic_code_tooltip }}">{{ table_id | genetic_code_name }}</span>
+{%- endif -%}
+{% endmacro %}
+
+{# Compact form for narrow table columns: the table number as a badge,
+   with the full name in its tooltip. #}
+{% macro render_genetic_code_badge(table_id) %}
+{%- if table_id is undefined or table_id is none or table_id == '' -%}
+-
+{%- else -%}
+{{ render_badge(
+    table_id, 'secondary',
+    (table_id | genetic_code_name) ~ ' (' ~ (table_id | genetic_code_tooltip) ~ ')') }}
 {%- endif -%}
 {% endmacro %}

@@ -107,6 +107,7 @@ def sample_row(sample_id: str, metadata) -> dict:
             ),
             "recovery": None,
             "diagnostics_unavailable": [],
+            "rotation": None,
             "gate_status": None,
             "coverage": None,
             "top_blast_hit": None,
@@ -131,6 +132,7 @@ def sample_row(sample_id: str, metadata) -> dict:
         "recovery": metadata.get("recovery"),
         "diagnostics_unavailable": list(
             unavailable_diagnostics(metadata).values()),
+        "rotation": metadata.get("rotation"),
         "gate_status": gate.get("status"),
         "coverage": gate.get("estimated_cov"),
         "top_blast_hit": top_hit,

@@ -1003,6 +1003,20 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
         else
             echo "OK:   $sample validation.tsv has ${n_rows} rows (>= ${n_loci} panel loci)"
         fi
+        # The number of flagged barcodes depends on Flye's consensus, so
+        # only the column and its values are checked.
+        if awk -F'\t' '
+                NR==1 {for (i=1; i<=NF; i++) if ($i=="frame_ok") c=i; next}
+                c && ($2=="pass" || $2=="partial") \
+                    && $c!="true" && $c!="false" {bad=1}
+                END {exit !(c && !bad)}' "$validation_tsv"; then
+            echo "OK:   $sample validation.tsv has frame_ok on every" \
+                 "recovered barcode"
+        else
+            echo "FAIL: $sample validation.tsv lacks frame_ok on a" \
+                 "recovered barcode"
+            FAILED=1
+        fi
     fi
 
     # Coherence invariant (task 30 §3, relaxed by task 51 §3.3): every

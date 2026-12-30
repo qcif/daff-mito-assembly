@@ -74,6 +74,10 @@
                         "items": { "type": "string" },
                         "description": "Reasons from metadata.json's diagnostics block, one per report picture that is missing because its stage failed or drew nothing. Empty when none is missing."
                     },
+                    "rotation": {
+                        "type": ["object", "null"],
+                        "description": "metadata.json's rotation block, passed through verbatim; its per-contig `tandem` records drive the collapsed / unresolved pills. Null when the stage did not run."
+                    },
                     "gate_status": { "type": ["string", "null"] },
                     "coverage": { "type": ["number", "null"] },
                     "top_blast_hit": { "type": ["object", "null"] },

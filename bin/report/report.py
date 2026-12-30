@@ -170,6 +170,11 @@ BARCODE_PARTIAL_EXPLANATION = (
     "barcode instead of dropping the locus outright."
 )
 
+BARCODE_FRAME_EXPLANATION = (
+    "Length is not a whole number of codons; the assembly likely carries "
+    "an uncorrected indel in this gene."
+)
+
 # Key-findings severity thresholds (Overview tab, spec §6a.1) — coarse,
 # organism-agnostic cutoffs for the indicators below that have no
 # existing pass/fail verdict elsewhere in metadata.json. Where a real
@@ -552,7 +557,16 @@ def _kb(bp: int) -> str:
     return f'{bp / 1000:g} kb'
 
 
-def _expected_range_text(recovery: dict) -> str:
+LONG_TARGET = (
+    'The organelle target is {length:,} bp, longer than the expected '
+    '{expected}{collapsed}. It may be a chimera, an uncollapsed '
+    'duplicate or a real expansion.'
+)
+LONG_TARGET_COLLAPSED = (
+    ', even after its tandem copies were collapsed to one')
+
+
+def expected_range_text(recovery: dict) -> str:
     low = recovery.get('expected_min_bp')
     high = recovery.get('expected_max_bp')
     if low is None:
@@ -562,12 +576,29 @@ def _expected_range_text(recovery: dict) -> str:
     return f'{low / 1000:g}–{_kb(high)}'
 
 
+def long_target_text(metadata: dict) -> str:
+    """One line saying the target is over-long, or '' when it is not.
+    Mentions a tandem collapse, since the length is what remained after
+    it."""
+    recovery = metadata.get('recovery') or {}
+    if 'target_long' not in (recovery.get('size_findings') or []):
+        return ''
+    contigs = (metadata.get('rotation') or {}).get('contigs') or []
+    collapsed = any(
+        (c.get('tandem') or {}).get('status') == 'collapsed'
+        for c in contigs)
+    return LONG_TARGET.format(
+        length=recovery['target_length_bp'],
+        expected=expected_range_text(recovery),
+        collapsed=LONG_TARGET_COLLAPSED if collapsed else '')
+
+
 def _partial_recovery_sentence(recovery: dict) -> str:
     clauses = []
     if 'target_short' in recovery['reasons']:
         clauses.append(
             f"the assembled target is {recovery['target_length_bp']:,} bp "
-            f'against an expected {_expected_range_text(recovery)}')
+            f'against an expected {expected_range_text(recovery)}')
     missing = recovery['loci_not_found']
     if 'loci_not_found' in recovery['reasons']:
         clauses.append(
@@ -604,9 +635,10 @@ def _target_length_finding(metadata: dict) -> list:
     return [{
         'class': (
             'info' if 'target_short' in recovery.get('reasons', [])
+            or long_target_text(metadata)
             else 'success'),
         'label': 'Organelle target length',
-        'text': f'{length:,} bp (expected {_expected_range_text(recovery)})',
+        'text': f'{length:,} bp (expected {expected_range_text(recovery)})',
     }]
 
 
@@ -740,8 +772,15 @@ def build_warnings(metadata: dict) -> list:
             'text': (
                 f"The organelle target is {recovery['target_length_bp']:,} "
                 f'bp, short of the expected '
-                f'{_expected_range_text(recovery)} — a partial recovery.'
+                f'{expected_range_text(recovery)} — a partial recovery.'
             ),
+        })
+    long_target = long_target_text(metadata)
+    if long_target:
+        warnings.append({
+            'severity': 'info',
+            'tab': 'Assembly',
+            'text': long_target,
         })
     if 'loci_not_found' in recovery.get('reasons', []):
         warnings.append({
@@ -1032,6 +1071,7 @@ def assembly_view(metadata: dict) -> dict:
             },
         ],
         'rotation': rotation_lines(metadata),
+        'long_target': long_target_text(metadata),
         'plastid': (bin_metadata or {}).get('plastid_canonicalisation'),
         'target_source': bin_metadata.get('target_source'),
         'cds_scores': scored,
@@ -1366,6 +1406,10 @@ def barcodes_view(
             'partial_explanation': (
                 BARCODE_PARTIAL_EXPLANATION
                 if locus.get('status') == 'partial' else ''
+            ),
+            'frame_explanation': (
+                BARCODE_FRAME_EXPLANATION
+                if locus.get('frame_ok') == 'false' else ''
             ),
         }
         for locus in loci if locus.get('status') in RECOVERED_STATUSES
