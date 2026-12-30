@@ -241,15 +241,6 @@ sections are unscheduled backlog.
   call on either side of the origin count as agreeing; still worth
   having as a safety net for `no_anchor` and `plant_mt` circles.
 
-- (task 81, 2026-12-30) **Re-run an earlier `plant_pt` sample and render
-  its report.** Before task 81, C4 ignored the assembly graph's links and
-  could write both inverted-repeat copies backwards. Pick a sample whose
-  earlier run has `plastid_canonicalisation.branch == canonical` in
-  `bin_metadata.json`, and re-run it once task 81 is merged. Check that
-  `rotation.json` has `plant_pt_frame.junctions == link_consistent`,
-  compare the new assembly, gene map and barcodes with the old ones, and
-  give the user the path to the new `report.html`.
-
 - (task 75, 2026-10-22) **Follow-ups from tandem-duplicate collapse.**
   (a) Choose which copy to keep by annotation quality, or build a
   consensus of the copies. (b) Tandem detection for `plant_pt` (C4

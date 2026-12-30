@@ -273,7 +273,7 @@ Evidence that does not use the links:
 C4 now orients the IR from the links (spec/plastid-canonicalisation.md
 §6.2, cases 11–15) and records `ir_reversed`, `junctions` and
 `junctions_supported`. **Canonical `plant_pt` assemblies made before this
-task may have the same fault.** tasks/todo.md has an item to re-run one.
+task may have the same fault.**
 
 ### Anchors (§1): changed from the suggestions
 
