@@ -205,7 +205,7 @@ class TestMain(unittest.TestCase):
         (self.dir / "c.json").write_text(json.dumps(coverage or {}))
         self.reference = None
 
-        def fake_run(cmd, stdout, check):
+        def fake_run(cmd, stdout, check, **kwargs):
             self.assertTrue(check)
             self.assertIn("-c", cmd)
             self.reference = Path(cmd[-2]).read_text()
@@ -264,10 +264,12 @@ class TestMain(unittest.TestCase):
         self.assertIsNone(depth["sample_median"])
 
     def test_minimap2_failure_is_not_swallowed(self):
-        with self.assertRaises(subprocess.CalledProcessError):
-            self._run(
-                ">c1\nACGT\n",
-                error=subprocess.CalledProcessError(1, "minimap2"))
+        error = subprocess.CalledProcessError(
+            1, "minimap2", stderr="out of memory\n")
+        with self.assertLogs("target_depth", "ERROR") as captured, \
+                self.assertRaises(subprocess.CalledProcessError):
+            self._run(">c1\nACGT\n", error=error)
+        self.assertIn("out of memory", captured.output[0])
         self.assertFalse((self.dir / "depth.json").exists())
 
 

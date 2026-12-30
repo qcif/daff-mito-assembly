@@ -262,6 +262,9 @@ The plant ratios are high because those targets still count whole reads
 - **Low-depth threshold is 10x**, provisional.
 - **Flye chart.** The mapped median is a diamond on the contig's row. A
   rebuilt plastome gets its own row, since Flye never reported it.
+- **Logging follows task 88_script_logging**, which merged while this
+  task was open. The log gives the alignments kept, a line per contig and
+  the reason if minimap2 fails.
 
 **What the tracks show**
 
@@ -277,7 +280,7 @@ The plant ratios are high because those targets still count whole reads
 
 **Verification**
 
-- 1,243 unit tests pass, `bin/` at 100 % branch coverage; flake8 clean.
+- 1,321 unit tests pass, `bin/` at 100 % branch coverage; flake8 clean.
 - Plain stub run and all four failure-injection cases pass. The
   diagnostic case now also fails `TARGET_DEPTH`.
 - Full integration run on Nextflow 25.04.0; all assertions pass. The run

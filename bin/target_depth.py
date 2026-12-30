@@ -17,6 +17,7 @@ barcode. Exits non-zero if minimap2 fails.
 
 import argparse
 import json
+import logging
 import math
 import statistics
 import subprocess
@@ -26,7 +27,11 @@ from itertools import accumulate
 from pathlib import Path
 
 # Sibling module in bin/, staged as a directory onto the container PATH.
+from coverage_gate import stderr_tail
 from rotate_target import contig_id_of, is_circular, read_fasta, write_fasta
+from src import logs
+
+LOG = logging.getLogger(__name__)
 
 SCHEMA = "wf5/target-depth/v1"
 MINIMAP2_PRESET = "map-ont"
@@ -67,11 +72,19 @@ def extend_circular(records: list, circular: set, overhang: int) -> list:
 
 def run_minimap2(target: Path, reads: Path, threads: int, paf: Path) -> None:
     """Base-level alignment (-c), so PAF identity is exact."""
+    LOG.info("Mapping reads to the target")
     with open(paf, "w") as fh:
-        subprocess.run(
-            ["minimap2", "-c", "-x", MINIMAP2_PRESET, "--secondary=no",
-             "-t", str(threads), str(target), str(reads)],
-            stdout=fh, check=True)
+        try:
+            subprocess.run(
+                ["minimap2", "-c", "-x", MINIMAP2_PRESET, "--secondary=no",
+                 "-t", str(threads), str(target), str(reads)],
+                stdout=fh, stderr=subprocess.PIPE, text=True,
+                errors="replace", check=True)
+        except subprocess.CalledProcessError as exc:
+            LOG.error(
+                "minimap2 failed with exit code %s: %s",
+                exc.returncode, stderr_tail(exc))
+            raise
 
 
 def parse_paf_line(line: str) -> dict:
@@ -219,6 +232,15 @@ def gate_ratio(gate_estimate, sample_median):
     return round(gate_estimate / sample_median, 3)
 
 
+def log_contig(contig: dict) -> None:
+    runs = contig["zero_depth_runs"]
+    LOG.info("Contig %s: %s", contig["contig"], logs.fields(
+        length_bp=contig["length"], circular=contig["circular"],
+        median=contig["median"], p5=contig["p5"], p95=contig["p95"],
+        low_depth_fraction=contig["low_depth_fraction"],
+        uncovered_bp=sum(end - start + 1 for start, end in runs)))
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--reads", type=Path, required=True)
@@ -237,13 +259,25 @@ def main() -> int:
     p.add_argument("--windows", type=int, required=True)
     p.add_argument("--threads", type=int, default=1)
     p.add_argument("--out-json", type=Path, required=True)
+    logs.add_arguments(p)
     args = p.parse_args()
+    logs.configure("target_depth", args.sample_id, args.log_file)
+    LOG.info("Started: %s", logs.fields(
+        reads=args.reads, target_fasta=args.target_fasta,
+        min_aligned_bp=args.min_aligned_bp,
+        min_read_fraction=args.min_read_fraction,
+        min_identity=args.min_identity,
+        circular_overhang_bp=args.circular_overhang_bp,
+        low_depth=args.low_depth, windows=args.windows))
 
     records = [r for r in read_fasta(args.target_fasta) if r[1]]
     circular = circular_contig_ids(
         [contig_id_of(header) for header, _ in records],
         json.loads(args.bin_metadata.read_text()))
     gate = json.loads(args.coverage_json.read_text())
+
+    LOG.info(
+        "Read %d target contig(s), %d circular", len(records), len(circular))
 
     contigs = []
     all_depth = []
@@ -255,13 +289,18 @@ def main() -> int:
             paf = Path(tmp) / "reads.paf"
             write_fasta(reference, mapped)
             run_minimap2(reference, args.reads, args.threads, paf)
+            total = 0
+            kept = []
             with open(paf) as fh:
-                kept = [
-                    aln for aln in map(parse_paf_line, fh)
+                for total, line in enumerate(fh, 1):
+                    aln = parse_paf_line(line)
                     if passes_filters(
                         aln, args.min_aligned_bp, args.min_read_fraction,
-                        args.min_identity)
-                ]
+                        args.min_identity,
+                    ):
+                        kept.append(aln)
+        LOG.info(
+            "Kept %d of %d alignment(s) after filtering", len(kept), total)
         spans = target_spans(kept)
         for (header, seq), (_, mapped_seq) in zip(records, mapped):
             contig_id = contig_id_of(header)
@@ -270,17 +309,20 @@ def main() -> int:
             contigs.append(summarise_contig(
                 contig_id, depth, contig_id in circular, args.low_depth,
                 args.windows))
+            log_contig(contigs[-1])
             all_depth.extend(depth)
 
     sample_median = statistics.median(all_depth) if all_depth else None
     gate_estimate = gate.get("post_subsample_cov")
+    status = STATUS_OK if contigs else STATUS_NO_TARGET
+    ratio = gate_ratio(gate_estimate, sample_median)
     args.out_json.write_text(json.dumps({
         "$schema": SCHEMA,
-        "status": STATUS_OK if contigs else STATUS_NO_TARGET,
+        "status": status,
         "contigs": contigs,
         "sample_median": sample_median,
         "gate_estimate": gate_estimate,
-        "gate_estimate_ratio": gate_ratio(gate_estimate, sample_median),
+        "gate_estimate_ratio": ratio,
         "subsample_fraction": gate.get("fraction"),
         "low_depth_threshold": args.low_depth,
         "filters": {
@@ -291,6 +333,9 @@ def main() -> int:
             "circular_overhang_bp": args.circular_overhang_bp,
         },
     }) + "\n")
+    LOG.info("Finished: %s", logs.fields(
+        status=status, sample_median=sample_median,
+        gate_estimate=gate_estimate, gate_estimate_ratio=ratio))
     return 0
 
 

@@ -7,8 +7,11 @@
 process TARGET_DEPTH {
     tag          "${meta.sample_id}"
     label        'process_low'
+    publishDir   "${params.outdir}/${meta.sample_id}",
+                 mode: 'copy', pattern: 'logs/*.log'
     publishDir   "${params.outdir}/${meta.sample_id}/target_depth",
-                 mode: 'copy', enabled: params.publish_intermediates
+                 mode: 'copy', enabled: params.publish_intermediates,
+                 saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
     tuple val(meta), path(target_fasta), path(bin_metadata), path(reads),
@@ -16,11 +19,14 @@ process TARGET_DEPTH {
 
     output:
     tuple val(meta), path("depth.json"), emit: depth
+    path "logs/TARGET_DEPTH.log", emit: log
 
     script:
     def cfg = params.depth_track
     """
     target_depth.py \\
+        --log-file logs/TARGET_DEPTH.log \\
+        --sample-id ${meta.sample_id} \\
         --reads ${reads} \\
         --target-fasta ${target_fasta} \\
         --bin-metadata ${bin_metadata} \\
@@ -39,6 +45,8 @@ process TARGET_DEPTH {
     // ext.stub_failure: a shell command injected by the failure tests.
     """
     ${task.ext.stub_failure ?: ''}
+    mkdir -p logs
+    touch logs/TARGET_DEPTH.log
     echo '{"\$schema": "wf5/target-depth/v1", "status": "no_target", "contigs": []}' > depth.json
     """
 }
