@@ -4,8 +4,7 @@
 (`EXTRACT_BARCODES`) or a new step beside it, the locus panel, the
 Barcodes tab, and specs §2, §3, §4.3, §6a.
 
-**Status:** stub, not started. Naming, replacement and map behaviour are
-decided (§3.1); §4 lists what is still open.
+**Status:** complete (2026-12-31).
 **Precondition:** none strictly. Best after task
 81_plant_pt_conventional_frame.md, which changes `plant_pt` coordinates.
 
@@ -217,6 +216,11 @@ to todo.md.
 - `EXTRACT_BARCODES` now takes `bin_metadata.json`, to know which contigs
   are circular.
 - CONSTITUTION principle 9 was reworded for schema v2.
+
+**Integration run (2026-12-31).** All fixtures, no failed tasks, all 178
+assertions pass. `INT-PLANT-01-pt` ships the 496 nt spacer at `path1`
+64–559, 0 mismatches to either primer, running from `trnH-GUG` to `psbA`.
+The map still labels the `psbA` gene.
 
 **Consequence to know about.** A plant whose primer sites have diverged
 reports `psbA` as `not_found`, so its recovery reads `partial` even when
