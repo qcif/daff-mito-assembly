@@ -118,6 +118,11 @@
 
     {% if assembly_view.coverage_chart.bars or assembly_view.coverage_chart.mapped %}
     <div class="col-sm-5">
+      {% set mapped_help = "Diamonds: median depth of the assembled reads mapped back onto each final target contig by this workflow. Depth along each contig is charted in the Validation tab. " if assembly_view.coverage_chart.mapped else "" %}
+      <h4 class="h6 text-center">
+        Per-contig coverage
+        {{ info_badge("Bars: mean coverage per contig, as estimated by the assembler (Flye). " ~ mapped_help ~ "Off-target contigs are summarised as a single bar showing their length-weighted mean, with whiskers from the lowest to the highest contig; per-contig figures are in Contig statistics.") }}
+      </h4>
       <div id="contig-coverage-chart" style="width: 100%;"></div>
       <script>
       (function() {
@@ -181,7 +186,6 @@
         var rows = bars.concat(mapped).map(function(r) { return r.label; })
           .filter(function(label, i, all) { return all.indexOf(label) === i; });
         var layout = {
-          title: {'text': 'Per-contig coverage'},
           xaxis: {
             title: {
               text: 'Coverage{{ " (log scale)" if assembly_view.coverage_chart.log_scale }}',
@@ -195,7 +199,7 @@
             categoryarray: rows,
             automargin: true
           },
-          margin: { t: 40, l: 100 },
+          margin: { t: 10, l: 100 },
           height: Math.max(300, rows.length * 30),
         };
         Plotly.newPlot(el, traces, layout, { displayModeBar: false, responsive: true }).then(function() {
@@ -203,17 +207,6 @@
         });
       })();
       </script>
-      <p class="mx-5 small text-muted">
-        Bars: mean coverage per contig, as estimated by the assembler (Flye).
-        {% if assembly_view.coverage_chart.mapped %}
-        Diamonds: median depth of the assembled reads mapped back onto each
-        final target contig by this workflow. Depth along each contig is
-        charted in the Validation tab.
-        {% endif %}
-        Off-target contigs are summarised as a single bar showing their
-        length-weighted mean, with whiskers from the lowest to the highest
-        contig; per-contig figures are in Contig statistics.
-      </p>
     </div>
     {% endif %}
 
