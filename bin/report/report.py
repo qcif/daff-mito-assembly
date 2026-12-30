@@ -176,6 +176,13 @@ BARCODE_DROPOUT_REASONS = {
     ),
 }
 
+# How much of the reference protein a CDS barcode must cover to be called
+# full. Complete genes measure 0.97 or more; the ends of a protein vary.
+BARCODE_FULL_CDS_MIN_COVERAGE = 0.9
+BARCODE_CDS = "CDS"
+BARCODE_FULL_CDS = "Full CDS"
+BARCODE_PARTIAL_CDS = "Partial CDS"
+
 BARCODE_METHOD_PRIMERS = "primers"
 # Short button label for a primer-defined region, by a word in its name.
 BARCODE_REGION_LABELS = {
@@ -1472,16 +1479,32 @@ def barcodes_view(
     }
 
 
+def _cds_label(locus: dict) -> str:
+    """Whether a CDS barcode is the whole gene. Bundles written before
+    ``reference_coverage`` was recorded read plain "CDS"."""
+    if locus.get('status') == 'partial':
+        return BARCODE_PARTIAL_CDS
+    coverage = locus.get('reference_coverage')
+    if not coverage:
+        return BARCODE_CDS
+    return (
+        BARCODE_FULL_CDS
+        if float(coverage) >= BARCODE_FULL_CDS_MIN_COVERAGE
+        else BARCODE_PARTIAL_CDS)
+
+
 def _primer_locus_view(locus: dict) -> dict:
     """Extra display fields for a primer-defined barcode. Bundles written
     before the panel had any carry no ``method``."""
     if locus.get('method') != BARCODE_METHOD_PRIMERS:
-        return {'is_primer_defined': False}
+        return {
+            'is_primer_defined': False, 'region_label': _cds_label(locus)}
     names = {'region': locus['region'], 'gene': locus['gene']}
     primers = [
         {
             'direction': side.capitalize(),
             'name': locus[f'{side}_primer'],
+            'sequence': locus.get(f'{side}_primer_seq', ''),
             'start': locus[f'{side}_start'],
             'end': locus[f'{side}_end'],
             'mismatches': locus[f'{side}_mismatches'],

@@ -135,11 +135,12 @@ PRIMER_COLUMNS = [
     'gene_overlap',
     'forward_primer', 'forward_start', 'forward_end', 'forward_mismatches',
     'reverse_primer', 'reverse_start', 'reverse_end', 'reverse_mismatches',
-    'weaker_products_ignored',
+    'weaker_products_ignored', 'forward_primer_seq', 'reverse_primer_seq',
 ]
 CDS_ONLY_COLUMNS = [
     'identity', 'genetic_code', 'source_start', 'source_end',
     'source_length_nt', 'n_internal_stops', 'frame_ok', 'frame_warning',
+    'reference_coverage',
 ]
 
 TSV_COLUMNS = [
@@ -147,6 +148,7 @@ TSV_COLUMNS = [
     'identity', 'genetic_code', 'length_nt',
     'source_start', 'source_end', 'source_length_nt', 'n_internal_stops',
     'frame_ok', 'frame_warning', 'region', 'method', *PRIMER_COLUMNS,
+    'reference_coverage',
 ]
 
 
@@ -169,6 +171,16 @@ def cigar_tag(paf_line: str):
     return None
 
 
+def paf_coverage(paf_line: str):
+    """Fraction of the reference protein that a ##PAF hit spans, or None
+    if the line does not give it."""
+    try:
+        length, start, end = map(int, paf_line.split('\t')[2:5])
+        return round((end - start) / length, 3)
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
 def parse_gff(path: Path) -> list:
     """Parse mRNA + CDS rows into one record per miniprot hit.
 
@@ -184,11 +196,13 @@ def parse_gff(path: Path) -> list:
     mrna_lines = {}
     skipped = logs.SkippedRecords(path)
     pending_cigar = None
+    pending_coverage = None
     with open(path) as fh:
         for line_no, raw_line in enumerate(fh, 1):
             line = raw_line.rstrip('\n')
             if line.startswith('##PAF'):
                 pending_cigar = cigar_tag(line)
+                pending_coverage = paf_coverage(line)
                 continue
             if not line or line.startswith('#'):
                 continue
@@ -210,11 +224,13 @@ def parse_gff(path: Path) -> list:
                         'protein_id': protein_id,
                         'identity': float(attrs.get('Identity', 0.0)),
                         'cigar': pending_cigar,
+                        'reference_coverage': pending_coverage,
                         'cds': [],
                         'cds_lines': [],
                     }
                     mrna_lines[attrs['ID']] = line_no
                     pending_cigar = None
+                    pending_coverage = None
                 elif ftype == 'CDS':
                     parent = attrs['Parent']
                     if parent not in mrna:
@@ -543,6 +559,8 @@ def tsv_row(
         row['seqid'] = feature['seqid']
         row['strand'] = feature['strand']
         row['identity'] = feature['identity']
+        coverage = feature['reference_coverage']
+        row['reference_coverage'] = '' if coverage is None else coverage
         row['start'] = feature['start'] if start is None else start
         row['end'] = feature['end'] if end is None else end
     return row
@@ -604,6 +622,7 @@ def primer_tsv_row(
     })
     for name in ('forward', 'reverse'):
         row[f'{name}_primer'] = locus[name]['name']
+        row[f'{name}_primer_seq'] = locus[name]['seq']
         if product is None:
             fewest = best[name]
             row[f'{name}_mismatches'] = '' if fewest is None else fewest

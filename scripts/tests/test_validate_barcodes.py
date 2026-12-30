@@ -592,6 +592,9 @@ class TestPrimerLocus(BaseCase):
         self.assertEqual(
             (row["status"], row["forward_primer"], row["reverse_primer"],
              row["region"]), ("pass", "F2", "R2", "trnH-psbA spacer"))
+        self.assertEqual(
+            (row["forward_primer_seq"], row["reverse_primer_seq"]),
+            (FWD_PRIMER, REV_PRIMER))
         self.assertIn(SPACER, fasta)
         self.assertIn("Name=F2", coords)
 
@@ -771,6 +774,25 @@ class TestCigarAwareTranslation(BaseCase):
     def test_cigar_tag_extracts_cg_field(self):
         line = paf_comment("ACC1_COX1", "5M2G5M")
         self.assertEqual(vb.cigar_tag(line), "5M2G5M")
+
+    def test_paf_coverage(self):
+        for fields, expected in (
+            ("359\t129\t266", 0.382), ("100\t0\t100", 1.0),
+            ("0\t0\t0", None), ("x\t0\t1", None), ("100", None),
+        ):
+            self.assertEqual(
+                vb.paf_coverage(f"##PAF\tNC_1_nad1\t{fields}"), expected)
+
+    def test_reference_coverage_reaches_the_table(self):
+        paf = "##PAF\tNC_1_COX1\t200\t0\t100\t+\tcontig_1"
+        hit = feature_lines(
+            "MP1", "contig_1", 1, 300, "+", "NC_1_COX1", 0.9)
+        for lines, expected in (([paf, *hit], "0.5"), (hit, "")):
+            paths = self._run(
+                lines, {"contig_1": "ATG" + "GCA" * 98 + "TAA"}, ["COX1"],
+                "animal_mt", [5])
+            [row] = self._tsv_rows(paths[2])
+            self.assertEqual(row["reference_coverage"], expected)
 
     def test_cigar_tag_returns_none_when_absent(self):
         line = "##PAF\tACC1_COX1\t100\t0\t100\t+\tc1\t1000\t0\t100"

@@ -29,13 +29,14 @@
         <p>{{ locus.region_explanation }}</p>
         <table class="table table-sm">
           <thead>
-            <tr><th>Direction</th><th>Primer</th><th>Position</th><th>Mismatches</th></tr>
+            <tr><th>Direction</th><th>Primer</th><th>Sequence (5'→3')</th><th>Position</th><th>Mismatches</th></tr>
           </thead>
           <tbody>
             {% for primer in locus.primers %}
             <tr>
               <td>{{ primer.direction }}</td>
               <td>{{ primer.name }}</td>
+              <td><code>{{ primer.sequence or '-' }}</code></td>
               <td>{{ primer.start }}–{{ primer.end }}</td>
               <td>{{ primer.mismatches }}</td>
             </tr>
@@ -101,7 +102,7 @@
           {{ render_badge('check region', 'warning', locus.overlap_warning) }}
           {% endif %}
           {% else %}
-          {{ locus.region or 'CDS' }}
+          {{ locus.region_label }}
           {% endif %}
         </td>
         <td><code>{{ locus.seqid }}</code></td>

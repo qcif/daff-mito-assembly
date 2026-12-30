@@ -542,14 +542,16 @@ cannot be extracted: one name must not mean two sequences.
 | Equally close products with different sequences (all are listed) | `fail` | `multiple_products` |
 
 **Audit trail**, in place of a `cds.gff` row: `validation.tsv` gives each
-primer's name, position and mismatches (the closest site when nothing was
-extracted), and `coords.gff` gives the product and both primer sites. Every
+primer's name, sequence, position and mismatches (the closest site when
+nothing was extracted), and `coords.gff` gives the product and both primer sites. Every
 row, CDS or not, states its `region` and `method`; columns that do not apply
 to the method read `not_applicable`. `gene_overlap` is `false` when neither
 primer site overlaps the gene the locus is named after. That is a warning
 and never changes the status. It reads `not_applicable` for loci named after
 an RNA gene, which `cds.gff` does not hold; CI checks those against the
-annotation instead.
+annotation instead. `reference_coverage` is the fraction of the reference
+protein a CDS barcode spans; it is information only and never changes the
+status.
 
 **Why not `seqkit amplicon`.** It returns only the longest match for a
 primer pair, so it cannot report multiple products, and it does not handle

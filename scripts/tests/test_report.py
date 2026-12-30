@@ -1939,7 +1939,9 @@ class TestBarcodesView(unittest.TestCase):
             "forward_end": "63", "forward_mismatches": "0",
             "reverse_primer": "psbA3_f", "reverse_start": "560",
             "reverse_end": "581", "reverse_mismatches": "1",
-            "weaker_products_ignored": "0", **changes,
+            "weaker_products_ignored": "0",
+            "forward_primer_seq": "CGCGCATGGTGGATTCACAATCC",
+            "reverse_primer_seq": "GTTATGCATGAACGTAATGCTC", **changes,
         }
 
     def _render_barcodes(self, *loci):
@@ -1971,6 +1973,11 @@ class TestBarcodesView(unittest.TestCase):
         table = html[html.index("Recovered barcodes"):
                      html.index('id="primersModal1"')]
         self.assertNotIn("trnHf_05", table)
+        self.assertNotIn("CGCGCATGGTGGATTCACAATCC", table)
+        for sequence in (
+            "CGCGCATGGTGGATTCACAATCC", "GTTATGCATGAACGTAATGCTC",
+        ):
+            self.assertIn(f"<code>{sequence}</code>", html)
         self.assertNotIn("coordinates differ", table)
         self.assertIn("coordinates differ", html)
         self.assertIn("trnL: trnH-psbA spacer", html)
@@ -2028,6 +2035,19 @@ class TestBarcodesView(unittest.TestCase):
             "gene": "rbcL", "status": "pass", "region": "CDS",
             "method": "protein_alignment", "identity": "0.9"})
         self.assertFalse(view["recovered"][0]["is_primer_defined"])
+
+    def test_cds_label_says_whether_the_gene_is_complete(self):
+        for status, coverage, label in (
+            ("pass", "0.98", "Full CDS"), ("pass", "0.9", "Full CDS"),
+            ("pass", "0.38", "Partial CDS"),
+            ("partial", "1.0", "Partial CDS"), ("pass", "", "CDS"),
+        ):
+            view, html = self._render_barcodes({
+                "gene": "nad1", "status": status, "region": "CDS",
+                "method": "protein_alignment", "identity": "0.9",
+                "reference_coverage": coverage})
+            self.assertEqual(view["recovered"][0]["region_label"], label)
+            self.assertIn(label, html)
 
     def test_partial_locus_not_in_dropped_list(self):
         metadata = base_metadata("ok")
