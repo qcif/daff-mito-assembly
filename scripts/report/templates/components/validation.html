@@ -77,6 +77,15 @@
             {% endif %}
           </td>
         </tr>
+        {% if validation_view.coverage_basis_text %}
+        <tr id="coverage-basis">
+          <td class="fw-bold text-nowrap">
+            Estimate basis
+            {{ info_badge("What the coverage estimate counts, divided by the nominal organelle size. Counting only the bases that align to the reference panel stops a long nuclear read with a short organelle-like stretch from counting in full, but can read slightly low where the sample is divergent from every reference.") }}
+          </td>
+          <td>{{ validation_view.coverage_basis_text }}</td>
+        </tr>
+        {% endif %}
         <tr>
           <td class="fw-bold text-nowrap">
             Subsampling
@@ -106,9 +115,12 @@
             {% endif %}
             {% if validation_view.gate.coverage_basis == 'total_recruited' %}
             <p class="alert alert-warning small mb-0">
-              The sibling-organelle split was unavailable for this sample
-              (<code>coverage_basis: total_recruited</code>) — the coverage
-              estimate below may over-state target depth.
+              {% if validation_view.gate.configured_basis and validation_view.gate.target_merged_aligned_bases is none %}
+              Mapping to the reference panel was unavailable for this sample.
+              {% endif %}
+              The coverage estimate counts every recruited read in full
+              (<code>coverage_basis: total_recruited</code>), so it
+              may over-state target depth.
             </p>
             {% endif %}
             {% else %}
@@ -137,7 +149,7 @@
         <tr>
           <td class="fw-bold">
             Sibling organelle fraction
-            {{ info_badge("Sibling-assigned bases as a fraction of target-plus-sibling bases. This is used to decide whether the coverage estimate above should be based on target-only bases or the total recruited pool.") }}
+            {{ info_badge("Sibling-assigned bases as a fraction of target-plus-sibling bases. Sibling-assigned reads are left out of the coverage estimate.") }}
           </td>
           <td>{{ (validation_view.gate.sibling_organelle_fraction * 100) | round(1) }}%</td>
         </tr>
@@ -204,7 +216,7 @@
         <div class="col-md-6 text-center">
           <h5 class="text-center">
             Estimated {{ organelle_name | lower }} coverage
-            {{ info_badge("Recruited: coverage estimated from the recruited reads (target-assigned bases when the sibling-organelle split ran, otherwise all recruited bases) divided by the nominal organelle size — the figure the coverage gate evaluates. Subsampled (shown only when subsampling ran): the same estimate after random subsampling down to the max ceiling. Assembled: the assembler's (Flye) own mean depth on each selected target contig. Dashed lines mark the fail/warn/max coverage floors.") }}
+            {{ info_badge("Recruited: coverage estimated from the recruited reads, counted as the 'Estimate basis' row states, divided by the nominal organelle size — the figure the coverage gate evaluates. Subsampled (shown only when subsampling ran): the same estimate after random subsampling down to the max ceiling. Assembled: the assembler's (Flye) own mean depth on each selected target contig. Dashed lines mark the fail/warn/max coverage floors.") }}
           </h5>
           <div id="coverage-chart" style="height: 220px;"></div>
         </div>

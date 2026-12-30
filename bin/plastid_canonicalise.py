@@ -10,7 +10,7 @@ graph into one of three branches based on its S-line edge count:
   * 3 edges -> "canonical" if the length/depth degenerate checks pass;
                writes path1.fasta (LSC+IR+SSC+rc(IR)) and path2.fasta
                (LSC+IR+rc(SSC)+rc(IR)), the two biologically valid SSC
-               orientations.
+               orientations. The graph's links set the IR orientation.
   * anything else -> "non_canonical", diagnostic only.
 
 Invoked in-process by bin/bin_target.py (C3) on the plant_pt branch of
@@ -34,6 +34,14 @@ from Bio.Seq import Seq
 # notation.
 DEPTH_TAG_RE = re.compile(r'[Dd][Pp]:[a-zA-Z]:([0-9.]+)')
 
+OPPOSITE = {'+': '-', '-': '+'}
+LINK_MIN_FIELDS = 5
+N_JUNCTIONS = 4
+
+JUNCTIONS_CONSISTENT = 'link_consistent'
+JUNCTIONS_INCONSISTENT = 'link_inconsistent'
+JUNCTIONS_NOT_CHECKED = 'not_checked'
+
 
 class Edge(NamedTuple):
     name: str
@@ -54,12 +62,15 @@ class Result(NamedTuple):
     path1_len: Optional[int]
     path2_len: Optional[int]
     non_canonical_reason: Optional[str]
+    ir_reversed: Optional[bool] = None
+    junctions: Optional[str] = None
+    junctions_supported: Optional[int] = None
 
 
 def parse_gfa(gfa_path: Path) -> list:
     """Parse S lines from a GFA file into a list of Edge tuples.
 
-    Ignores L/H/P/W/etc. lines entirely (spec §3.1). A missing depth
+    Ignores every other line type (spec §3.1). A missing depth
     tag is treated as depth 0.0 (spec §3.3); a malformed depth value
     is also treated as 0.0 (spec §10 implementation choice).
     """
@@ -97,6 +108,57 @@ def parse_gfa(gfa_path: Path) -> list:
                      length=len(sequence))
             )
     return edges
+
+
+def parse_links(gfa_path: Path) -> set:
+    """Parse L lines into {((from, orient), (to, orient)), ...}.
+
+    Each link is stored in both of its equivalent forms (spec §3.5).
+    """
+    links = set()
+    with open(gfa_path) as fh:
+        for raw_line in fh:
+            fields = raw_line.rstrip('\r\n').split('\t')
+            if fields[0] != 'L' or len(fields) < LINK_MIN_FIELDS:
+                continue
+            start, start_orient, end, end_orient = fields[1:5]
+            if start_orient not in OPPOSITE or end_orient not in OPPOSITE:
+                continue
+            links.add(((start, start_orient), (end, end_orient)))
+            links.add((
+                (end, OPPOSITE[end_orient]),
+                (start, OPPOSITE[start_orient]),
+            ))
+    return links
+
+
+def orient_ir(links: set, lsc: str, ir: str, ssc: str) -> tuple:
+    """Choose the IR orientation from the graph links (spec §6.2).
+
+    Returns (ir_reversed, junctions, junctions_supported).
+    """
+    support = {}
+    for orient, opposite in OPPOSITE.items():
+        junctions = [
+            ((lsc, '+'), (ir, orient)),
+            ((ir, orient), (ssc, '+')),
+            ((ssc, '+'), (ir, opposite)),
+            ((ir, opposite), (lsc, '+')),
+        ]
+        support[orient] = sum(j in links for j in junctions)
+
+    ir_reversed = support['-'] > support['+']
+    best, other = max(support.values()), min(support.values())
+    names = {lsc, ir, ssc}
+    if not any(
+        a[0] != b[0] and a[0] in names and b[0] in names for a, b in links
+    ):
+        status = JUNCTIONS_NOT_CHECKED
+    elif best == N_JUNCTIONS and other < N_JUNCTIONS:
+        status = JUNCTIONS_CONSISTENT
+    else:
+        status = JUNCTIONS_INCONSISTENT
+    return ir_reversed, status, best
 
 
 def _select_lsc(edges: list) -> Edge:
@@ -149,7 +211,7 @@ def _non_canonical(edge_count: int, reason: str) -> Result:
     )
 
 
-def _classify_three_edge(edges: list, outdir: Path) -> Result:
+def _classify_three_edge(edges: list, links: set, outdir: Path) -> Result:
     """Apply the 3-edge degenerate checks (spec §5.2) then canonicalise."""
     # Check 1: depth collision — deepest edge must be strictly deeper
     # than at least one other edge.
@@ -173,10 +235,15 @@ def _classify_three_edge(edges: list, outdir: Path) -> Result:
 
     ssc = next(e for e in edges if e.name not in (lsc.name, ir.name))
 
-    ir_rc = str(Seq(ir.sequence).reverse_complement())
+    ir_reversed, junctions, supported = orient_ir(
+        links, lsc.name, ir.name, ssc.name)
+    ir_seq = ir.sequence
+    ir_rc = str(Seq(ir_seq).reverse_complement())
+    if ir_reversed:
+        ir_seq, ir_rc = ir_rc, ir_seq
     ssc_rc = str(Seq(ssc.sequence).reverse_complement())
-    path1_seq = lsc.sequence + ir.sequence + ssc.sequence + ir_rc
-    path2_seq = lsc.sequence + ir.sequence + ssc_rc + ir_rc
+    path1_seq = lsc.sequence + ir_seq + ssc.sequence + ir_rc
+    path2_seq = lsc.sequence + ir_seq + ssc_rc + ir_rc
 
     expected_len = lsc.length + 2 * ir.length + ssc.length
     if len(path1_seq) != expected_len or len(path2_seq) != expected_len:
@@ -202,6 +269,9 @@ def _classify_three_edge(edges: list, outdir: Path) -> Result:
         path1_len=len(path1_seq),
         path2_len=len(path2_seq),
         non_canonical_reason=None,
+        ir_reversed=ir_reversed,
+        junctions=junctions,
+        junctions_supported=supported,
     )
 
 
@@ -236,7 +306,7 @@ def canonicalise_plastid(gfa_path, outdir='.') -> Result:
     if edge_count != 3:
         return _non_canonical(edge_count, f'edge_count:{edge_count}')
 
-    return _classify_three_edge(edges, outdir)
+    return _classify_three_edge(edges, parse_links(gfa_path), outdir)
 
 
 def main() -> int:
@@ -255,6 +325,8 @@ def main() -> int:
         summary += (
             f' lsc={result.lsc_edge} ir={result.ir_edge}'
             f' ssc={result.ssc_edge}'
+            f' ir_reversed={result.ir_reversed}'
+            f' junctions={result.junctions}'
         )
     elif result.branch == 'non_canonical':
         summary += (

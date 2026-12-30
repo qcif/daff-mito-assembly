@@ -3,9 +3,11 @@
 // forward strand, so every run lands in the same coordinate frame.
 // A circular contig that holds the genome twice in a row is cut back to
 // one copy when the target has tandem_collapse params.
+// With [lsc, ssc] anchors (plant_pt) it instead turns C4's plastome to the
+// conventional LSC and SSC orientations and rewrites both isoforms.
 // Targets with no configured anchors pass through unchanged. Runs in the
 // wf5/scripts image because the miniprot biocontainer has no Python
-// (rules 11, 12). See spec §2 stage 9a, §2.2 C13, §3.8.
+// (rules 11, 12). See spec §2 stage 9a, §2.2 C13, §3.6, §3.8.
 
 process ROTATE_TARGET {
     tag          "${meta.sample_id}"
@@ -15,27 +17,37 @@ process ROTATE_TARGET {
 
     input:
     tuple val(meta), path(target_fasta), path(secondaries),
-          path(bin_metadata), path(anchor_gffs), val(anchors), val(tandem)
+          path(bin_metadata), path(anchor_gffs),
+          path(isoforms, stageAs: 'c4_isoforms/*'), val(anchors), val(tandem)
 
     output:
     tuple val(meta), path("rotated/target.fasta"), path(secondaries), emit: binned
     tuple val(meta), path("rotation.json"), emit: rotation
+    tuple val(meta), path("plastid_isoforms/"), emit: isoforms
 
     script:
     def gffArgs = anchor_gffs.collect { f ->
         "--gff ${f.name.replaceAll(/^anchors\.(\d+)\.gff$/, '$1')}:${f}"
     }.join(' ')
+    def strandList = { list -> list.collect { a -> "${a.gene}:${a.strand}" }.join(',') }
+    def anchorArgs = anchors instanceof Map
+        ? "--lsc-anchors '${strandList(anchors.lsc)}' --ssc-anchors '${strandList(anchors.ssc)}'"
+        : "--anchors '${anchors.join(',')}'"
+    def isoformArg = isoforms ? "--isoforms-in ${isoforms}" : ''
     def tandemArgs = tandem ? (
         "--tandem-kmer ${tandem.kmer} "
         + "--tandem-min-support ${tandem.min_support} "
         + "--tandem-tolerance-bp ${tandem.tolerance_bp} "
         + "--tandem-min-period-bp ${tandem.min_period_bp}") : ''
     """
-    mkdir -p rotated
+    mkdir -p rotated plastid_isoforms
+    touch plastid_isoforms/.keep
     rotate_target.py \\
         --target-fasta ${target_fasta} \\
         --bin-metadata ${bin_metadata} \\
-        --anchors '${anchors.join(',')}' \\
+        ${anchorArgs} \\
+        ${isoformArg} \\
+        --out-isoforms plastid_isoforms \\
         ${gffArgs} \\
         ${tandemArgs} \\
         --out-fasta rotated/target.fasta \\
@@ -44,7 +56,7 @@ process ROTATE_TARGET {
 
     stub:
     """
-    mkdir -p rotated
-    touch rotated/target.fasta rotation.json
+    mkdir -p rotated plastid_isoforms
+    touch rotated/target.fasta rotation.json plastid_isoforms/.keep
     """
 }

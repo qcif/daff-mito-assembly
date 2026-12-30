@@ -12,23 +12,43 @@ Rotation is a permutation (reverse-complement and cyclic shift). When
 tandem parameters are given, a circular contig that holds the genome
 two or more times in a row is then cut back to one copy, starting at the
 anchor (task 75). FASTA header lines are written back exactly as read;
-provenance goes to ``rotation.json`` (schema ``wf5/rotation/v2``).
+provenance goes to ``rotation.json`` (schema ``wf5/rotation/v3``).
+
+With LSC and SSC anchors instead, the target is a plastome that C4 built
+as LSC + IR + SSC + rc(IR). The two single-copy regions are each turned so
+their anchor gene lies on its conventional strand, and both SSC isoforms
+are rewritten to match (spec §3.6).
+
 Anything short of unreadable input is a passthrough with a recorded
 status (CONSTITUTION principle 8).
 """
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
-SCHEMA = "wf5/rotation/v2"
+SCHEMA = "wf5/rotation/v3"
 
 STATUS_ROTATED = "rotated"
 STATUS_NOT_CONFIGURED = "not_configured"
 STATUS_NO_TARGET = "no_target"
 STATUS_NOT_CIRCULAR = "not_circular"
 STATUS_NO_ANCHOR = "no_anchor"
+STATUS_FRAMED = "framed"
+STATUS_NOT_CANONICAL = "not_canonical"
+STATUS_SINGLE_EDGE = "single_edge"
+
+ORIENTED = "oriented"
+LSC_REVERSED = "reversed"
+SSC_SWAPPED = "swapped"
+JUNCTIONS_NOT_CHECKED = "not_checked"
+BRANCH_CANONICAL = "canonical"
+BRANCH_SINGLE_EDGE = "resolved_circle"
+ISOFORM_NAMES = ("path1", "path2")
+KEEP_FILE = ".keep"
+STRANDS = ("+", "-")
 
 TANDEM_NOT_TESTED = "not_tested"
 TANDEM_SINGLE = "single"
@@ -392,7 +412,143 @@ def rotate_all(
         "anchors": list(anchors),
         "tandem_params": dict(tandem_params) if tandem_params else None,
         "contigs": contig_records,
+        "plant_pt_frame": None,
     }
+
+
+def orient_region(
+    hits: list, anchors: list, start: int, end: int, flipped: bool,
+) -> tuple:
+    """Return (gene, matches_convention) for one single-copy region.
+
+    ``anchors`` is [(gene, conventional_strand), ...] in priority order.
+    Only hits whose midpoint lies in the 0-based span [start, end) count.
+    ``flipped`` says the region has already been reverse-complemented
+    since the hits were made. (None, None) when no anchor was found."""
+    inside = [
+        h for h in hits if start <= (h["start"] + h["end"]) / 2 - 1 < end]
+    hit = choose_anchor(inside, [gene for gene, _ in anchors])
+    if hit is None:
+        return None, None
+    same = hit["strand"] == dict(anchors)[hit["gene"]]
+    return hit["gene"], same != flipped
+
+
+def frame_plastome(
+    seq: str, canon: dict, hits: list, lsc_anchors: list, ssc_anchors: list,
+) -> tuple:
+    """Return (path1, path2, frame) in the conventional orientation.
+
+    Reversing the LSC reverse-complements the whole circle and re-cuts it
+    at the LSC start, so the SSC turns with it and the IR copies are
+    unchanged. The SSC decision then turns the SSC alone."""
+    lsc_len, ir_len, ssc_len = (
+        canon["lsc_len"], canon["ir_len"], canon["ssc_len"])
+    ssc_start = lsc_len + ir_len
+    ssc_end = ssc_start + ssc_len
+    lsc, ir, ssc, ir_rc = (
+        seq[:lsc_len], seq[lsc_len:ssc_start], seq[ssc_start:ssc_end],
+        seq[ssc_end:])
+    if ir_rc != revcomp(ir):
+        raise ValueError(
+            "target sequence does not match the segment lengths in "
+            f"bin_metadata.json: LSC {lsc_len}, IR {ir_len}, SSC {ssc_len}, "
+            f"sequence {len(seq)}")
+
+    lsc_gene, lsc_ok = orient_region(hits, lsc_anchors, 0, lsc_len, False)
+    lsc_reversed = lsc_ok is False
+    if lsc_reversed:
+        lsc, ssc = revcomp(lsc), revcomp(ssc)
+    ssc_gene, ssc_ok = orient_region(
+        hits, ssc_anchors, ssc_start, ssc_end, lsc_reversed)
+    ssc_swapped = ssc_ok is False
+    if ssc_swapped:
+        ssc = revcomp(ssc)
+
+    frame = {
+        "lsc": (
+            STATUS_NO_ANCHOR if lsc_gene is None
+            else LSC_REVERSED if lsc_reversed else ORIENTED),
+        "ssc": (
+            STATUS_NO_ANCHOR if ssc_gene is None
+            else SSC_SWAPPED if ssc_swapped else ORIENTED),
+        "lsc_anchor": lsc_gene,
+        "ssc_anchor": ssc_gene,
+        "junctions": canon.get("junctions") or JUNCTIONS_NOT_CHECKED,
+    }
+    return lsc + ir + ssc + ir_rc, lsc + ir + revcomp(ssc) + ir_rc, frame
+
+
+def frame_all(
+    records: list, bin_metadata: dict, hits: list, lsc_anchors: list,
+    ssc_anchors: list,
+) -> tuple:
+    """Return (output_records, isoforms, rotation_json) for a plastome.
+
+    ``isoforms`` is (path1, path2), or None when the target passes
+    through unchanged."""
+    canon = bin_metadata.get("plastid_canonicalisation") or {}
+    genes = [gene for gene, _ in lsc_anchors + ssc_anchors]
+    contigs = [
+        blank_record(contig_id_of(header), len(seq), genes)
+        for header, seq in records
+    ]
+    isoforms = frame = None
+    if not records:
+        status = STATUS_NO_TARGET
+    elif canon.get("branch") == BRANCH_SINGLE_EDGE:
+        status = STATUS_SINGLE_EDGE
+    elif not (
+        canon.get("branch") == BRANCH_CANONICAL
+        and canon.get("substitution_applied")
+    ):
+        status = STATUS_NOT_CANONICAL
+    else:
+        header, seq = records[0]
+        path1, path2, frame = frame_plastome(
+            seq, canon, hits, lsc_anchors, ssc_anchors)
+        isoforms = (path1, path2)
+        records = [(header, path1)]
+        status = (
+            STATUS_NO_ANCHOR if frame["lsc"] == STATUS_NO_ANCHOR
+            else STATUS_FRAMED)
+        contigs[0]["reverse_complemented"] = frame["lsc"] == LSC_REVERSED
+    for contig in contigs:
+        contig["status"] = status
+        contig["tandem"] = blank_tandem(TANDEM_NOT_TESTED, None)
+    return records, isoforms, {
+        "$schema": SCHEMA,
+        "status": status,
+        "anchors": genes,
+        "tandem_params": None,
+        "contigs": contigs,
+        "plant_pt_frame": frame,
+    }
+
+
+def write_isoforms(outdir: Path, isoforms, source) -> None:
+    """Write path1/path2 FASTAs, or copy C4's own when there are none to
+    write. The placeholder keeps the directory non-empty on blob
+    storage."""
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / KEEP_FILE).touch()
+    if isoforms:
+        for name, seq in zip(ISOFORM_NAMES, isoforms):
+            write_fasta(outdir / f"{name}.fasta", [(f">{name}", seq)])
+    elif source:
+        for path in sorted(source.glob("*.fasta")):
+            shutil.copyfile(path, outdir / path.name)
+
+
+def parse_strand_anchors(raw: str) -> list:
+    """Parse 'psbA:-,matK:-' into [(gene, strand), ...]."""
+    anchors = []
+    for item in filter(None, raw.split(",")):
+        gene, _, strand = item.partition(":")
+        if not gene or strand not in STRANDS:
+            raise ValueError(f"anchor {item!r} is not GENE:+ or GENE:-")
+        anchors.append((gene, strand))
+    return anchors
 
 
 def parse_gff_arg(raw: str) -> tuple:
@@ -409,6 +565,17 @@ def main() -> int:
         help="comma-separated anchor genes in priority order; empty "
              "disables rotation")
     p.add_argument(
+        "--lsc-anchors", default="",
+        help="comma-separated GENE:STRAND pairs in priority order; the "
+             "strand is the conventional one. Selects plastome mode")
+    p.add_argument(
+        "--ssc-anchors", default="",
+        help="as --lsc-anchors, for the small single-copy region")
+    p.add_argument(
+        "--isoforms-in", type=Path,
+        help="C4's isoform directory, copied when nothing is reoriented")
+    p.add_argument("--out-isoforms", type=Path)
+    p.add_argument(
         "--gff", action="append", default=[], metavar="TABLE:PATH",
         help="ROTATE_ANCHORS miniprot GFF for one genetic-code table")
     p.add_argument(
@@ -423,13 +590,16 @@ def main() -> int:
     args = p.parse_args()
 
     anchors = [g for g in args.anchors.split(",") if g]
+    lsc_anchors = parse_strand_anchors(args.lsc_anchors)
+    ssc_anchors = parse_strand_anchors(args.ssc_anchors)
+    genes = anchors + [gene for gene, _ in lsc_anchors + ssc_anchors]
     records = read_fasta(args.target_fasta)
     bin_metadata = json.loads(args.bin_metadata.read_text())
 
     hits = []
     for raw in args.gff:
         table, path = parse_gff_arg(raw)
-        hits.extend(parse_hits(path, table, anchors))
+        hits.extend(parse_hits(path, table, genes))
 
     tandem_values = [
         args.tandem_kmer, args.tandem_min_support,
@@ -439,8 +609,15 @@ def main() -> int:
     if all(v is not None for v in tandem_values):
         tandem_params = dict(zip(TANDEM_PARAM_KEYS, tandem_values))
 
-    out_records, rotation = rotate_all(
-        records, bin_metadata, hits, anchors, tandem_params)
+    isoforms = None
+    if lsc_anchors or ssc_anchors:
+        out_records, isoforms, rotation = frame_all(
+            records, bin_metadata, hits, lsc_anchors, ssc_anchors)
+    else:
+        out_records, rotation = rotate_all(
+            records, bin_metadata, hits, anchors, tandem_params)
+    if args.out_isoforms:
+        write_isoforms(args.out_isoforms, isoforms, args.isoforms_in)
     write_fasta(args.out_fasta, out_records)
     args.out_json.write_text(json.dumps(rotation, indent=2) + "\n")
     return 0

@@ -3,6 +3,10 @@
 This Nextflow workflow is being developed for DAFF Biosecurity for use taxonomic identification. 
 The workflow assembles mitochondrial or plastid genomes from Nanopore skim-sequencing reads.
 
+## Understanding the results
+
+- [How plastomes are oriented](docs/plastome_orientation.md) (`plant_pt`)
+
 ## Debugging the report renderer
 
 `bin/render_report.py` can be run/debugged directly in VS Code against a real

@@ -639,7 +639,16 @@ def rotation_section(rotation):
         "status": rotation.get("status"),
         "anchors": rotation.get("anchors") or [],
         "contigs": rotation.get("contigs") or [],
+        "plant_pt_frame": rotation.get("plant_pt_frame"),
     }
+
+
+def isoform_files(isoforms_dir) -> list:
+    """The isoform FASTAs in a directory that may be absent or hold only
+    its placeholder file."""
+    if not isoforms_dir:
+        return []
+    return sorted(Path(isoforms_dir).glob("*.fasta"))
 
 
 def provenance_section(
@@ -771,18 +780,18 @@ def assemble_bundle(args, metadata: dict) -> None:
         "organelle_map.svg": args.organelle_map_svg,
         "graph.svg": args.graph_svg,
     }
-    has_diagnostics = any(
-        p and Path(p).is_file() for p in diagnostic_files.values()
-    ) or (args.plastid_isoforms and Path(args.plastid_isoforms).is_dir())
+    isoforms = isoform_files(args.plastid_isoforms)
+    has_diagnostics = isoforms or any(
+        p and Path(p).is_file() for p in diagnostic_files.values())
     if has_diagnostics:
         diagnostics.mkdir(parents=True, exist_ok=True)
         for name, path in diagnostic_files.items():
             if path and Path(path).is_file():
                 copy_bytes(path, diagnostics / name)
-        if args.plastid_isoforms and Path(args.plastid_isoforms).is_dir():
+        if isoforms:
             iso_dir = diagnostics / "plastid_isoforms"
             iso_dir.mkdir(exist_ok=True)
-            for child in Path(args.plastid_isoforms).iterdir():
+            for child in isoforms:
                 copy_bytes(child, iso_dir / child.name)
 
 

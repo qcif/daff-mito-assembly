@@ -96,6 +96,12 @@ def validateParams() {
                 + "and warn_cov (advisory floor) instead — see spec "
                 + "§2.1.1.")
         }
+        if (!(limits.basis in ['aligned', 'read'])) {
+            error (
+                "ERROR: params.coverage_limits.${target}.basis must be "
+                + "'aligned' or 'read' (got '${limits.basis}') — see spec "
+                + "§2.1.2.")
+        }
         if (limits.hard_min_cov > limits.warn_cov) {
             error (
                 "ERROR: hard_min_cov must not exceed warn_cov for "
@@ -350,15 +356,21 @@ workflow {
 
     // Stage 9a: rotate circular animal_mt contigs to start at COX1 (or
     // the next anchor gene) so annotation sees whole genes and every run
-    // shares one coordinate frame. Must precede BLAST_VALIDATE and
-    // MINIPROT_CDS (task 76).
+    // shares one coordinate frame, and turn plant_pt plastomes to the
+    // conventional LSC and SSC orientations. C4's isoforms are optional,
+    // so that join keeps samples without them. Must precede
+    // BLAST_VALIDATE and MINIPROT_CDS (task 76).
     ROTATE_ANCHORS(BIN_TARGET.out.binned, ch_protein_panel)
     ROTATE_TARGET(
         BIN_TARGET.out.binned
             .join(BIN_TARGET.out.metadata, by: 0)
             .join(ROTATE_ANCHORS.out.anchors, by: 0)
-            .map { meta, target_fasta, secondaries, bin_metadata, gffs ->
+            .join(BIN_TARGET.out.isoforms, by: 0, remainder: true)
+            .filter { it[1] != null }
+            .map { meta, target_fasta, secondaries, bin_metadata, gffs,
+                   isoforms ->
                 [ meta, target_fasta, secondaries, bin_metadata, gffs,
+                  isoforms ?: [],
                   params.rotation_anchors[meta.assembly_target],
                   params.tandem_collapse[meta.assembly_target] ]
             })
@@ -481,12 +493,10 @@ workflow {
         .join(ch_assembly_info,              by: 0)
         .join(ch_genetic_code,               by: 0)
         .join(ROTATE_TARGET.out.rotation,    by: 0)
-        // BIN_TARGET.out.isoforms only emits on the plant_pt canonical
-        // branch (task 24 §3.2) — `remainder: true` keeps every other
-        // sample in the join instead of silently dropping it, with the
-        // missing isoforms field filled in as null below. Isoforms exist
-        // only for samples on this branch, so nothing leaks right-only.
-        .join(BIN_TARGET.out.isoforms, by: 0, remainder: true)
+        // Reoriented plant_pt isoforms; the directory holds only `.keep`
+        // for other samples. Isoforms exist only for samples on this
+        // branch, so the remainder join leaks nothing right-only.
+        .join(ROTATE_TARGET.out.isoforms, by: 0, remainder: true)
         .map { meta, intake_json, status_json, coverage_json,
                nanoplot_raw, nanoplot_clean, dedup_stats, recruit_stats,
                target_fasta, secondaries,

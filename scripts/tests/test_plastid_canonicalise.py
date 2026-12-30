@@ -15,6 +15,7 @@ Cases (spec/plastid-canonicalisation.md §9, numbered to match):
   8. 4-edge -> non_canonical.
   9. Round-trip length invariant.
   10. path2 uses rc(SSC) at the correct offset.
+  11-15. IR orientation and junction status from the graph links.
 
 Plus: parser edge cases (case-insensitive tag scan position, duplicate
 edge names, `*` sequence, malformed depth float), tie-break branches
@@ -64,7 +65,6 @@ def _build_gfa(specs, tag="dp", type_char="f") -> tuple:
             lines.append(f"S\t{name}\t{seq}")
         else:
             lines.append(f"S\t{name}\t{seq}\t{tag}:{type_char}:{depth}")
-    lines.append("L\tedge_A\t+\tedge_B\t+\t0M")  # ignored link line
     return "\n".join(lines) + "\n", sequences
 
 
@@ -246,6 +246,78 @@ class TestCaseMatrix(unittest.TestCase):
         ssc_rc = str(Seq(sequences["edge_C"]).reverse_complement())
         offset = 90000 + 25000
         self.assertEqual(path2_seq[offset:offset + 15000], ssc_rc)
+
+
+# Links for an IR (edge_B) stored LSC->SSC, and stored SSC->LSC. The
+# second set mixes both equivalent ways of writing a link.
+LINKS_STORED = [
+    ("edge_A", "+", "edge_B", "+"),
+    ("edge_B", "+", "edge_C", "+"),
+    ("edge_C", "+", "edge_B", "-"),
+    ("edge_B", "-", "edge_A", "+"),
+]
+LINKS_REVERSED = [
+    ("edge_C", "+", "edge_B", "+"),
+    ("edge_C", "-", "edge_B", "+"),
+    ("edge_B", "+", "edge_A", "-"),
+    ("edge_B", "+", "edge_A", "+"),
+]
+
+
+class TestIrOrientation(unittest.TestCase):
+
+    def run_links(self, links):
+        tmp = Path(tempfile.mkdtemp())
+        text, seqs = _build_gfa(CASE1_SPECS)
+        for link in links:
+            text += "\t".join(("L",) + link + ("0M",)) + "\n"
+        gfa = tmp / "g.gfa"
+        gfa.write_text(text)
+        result = pc.canonicalise_plastid(gfa, outdir=tmp / "out")
+        self.assertEqual(result.branch, "canonical")
+        paths = [
+            (tmp / "out" / f"{p}.fasta").read_text().splitlines()[1]
+            for p in ("path1", "path2")
+        ]
+        lsc, ir, ssc = (seqs[f"edge_{c}"] for c in "ABC")
+        return result, paths, lsc, ir, ssc
+
+    def check(self, links, ir_reversed, junctions, supported):
+        result, paths, lsc, ir, ssc = self.run_links(links)
+        self.assertIs(result.ir_reversed, ir_reversed)
+        self.assertEqual(result.junctions, junctions)
+        self.assertEqual(result.junctions_supported, supported)
+        ir_rc = str(Seq(ir).reverse_complement())
+        ssc_rc = str(Seq(ssc).reverse_complement())
+        self.assertNotEqual(ir, ir_rc)
+        first, last = (ir_rc, ir) if ir_reversed else (ir, ir_rc)
+        self.assertEqual(paths, [
+            lsc + first + ssc + last, lsc + first + ssc_rc + last])
+
+    def test_case11_ir_stored_lsc_to_ssc(self):
+        self.check(LINKS_STORED, False, "link_consistent", 4)
+
+    def test_case12_ir_stored_ssc_to_lsc(self):
+        self.check(LINKS_REVERSED, True, "link_consistent", 4)
+
+    def test_case13_no_links(self):
+        self.check([], False, "not_checked", 0)
+
+    def test_self_links_do_not_count_as_checked(self):
+        self.check(
+            [("edge_A", "+", "edge_A", "+")], False, "not_checked", 0)
+
+    def test_case14_partial_links(self):
+        self.check(LINKS_REVERSED[:2], True, "link_inconsistent", 2)
+
+    def test_case15_contradictory_links(self):
+        self.check(
+            LINKS_STORED + LINKS_REVERSED, False, "link_inconsistent", 4)
+
+    def test_malformed_links_are_skipped(self):
+        self.check(
+            [("edge_A", "+"), ("edge_A", "?", "edge_B", "+"),
+             ("edge_A", "+", "edge_B", "?")], False, "not_checked", 0)
 
 
 class TestParsing(unittest.TestCase):

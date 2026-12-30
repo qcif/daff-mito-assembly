@@ -1,1 +1,0 @@
-- 79_coverage_gate_aligned_bases branch:task-79-coverage-aligned worktree:.claude/worktrees/task-79-coverage-aligned
