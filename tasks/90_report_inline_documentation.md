@@ -169,7 +169,7 @@ entry point for both features. Intended use:
 ### 3.3 Documentation modals
 
 - **Badge style.** A modal badge keeps the "ⓘ" character, coloured with
-  Bootstrap's `text-info` and no background or outline. Cursor is
+  Bootstrap's `text-primary` and no background or outline. Cursor is
   `pointer`. Tooltip-only badges keep today's grey and `help` cursor.
   Give the button a visible focus ring.
 - **Shared shell.** One macro, e.g. `doc_modal(id, title)` taking its
@@ -469,7 +469,7 @@ Macro behaviour:
 - Text containing `"`, `<` and `&` does not terminate the attribute or
   inject an element, in both forms.
 - A badge with `modal=` renders as a button with the modal trigger
-  attributes, an `aria-label` and the info-blue class, and no tooltip; a
+  attributes, an `aria-label` and the `text-primary` class, and no tooltip; a
   badge without it renders none of the modal attributes.
 
 Wiring, for each of: `animal_mt` ok, `plant_pt` ok, `low_coverage`,
@@ -552,7 +552,8 @@ does not cover this work; the unit tests and manual checks do.
 1. **Components:** the ten modals in §4. The executor may merge two
    where their content overlaps heavily, and records any merge, drop or
    addition in Outcomes.
-2. **Badge style:** same icon, Bootstrap info blue (§3.3).
+2. **Badge style:** same icon, Bootstrap primary blue; info blue was too
+   pale as text (§3.3).
 3. **Tooltips:** rich HTML, Bootstrap's own tooltip first (§3.2).
 4. **Whole-pipeline overview:** a single "How this report was produced"
    modal is out of scope; it is recorded in `tasks/todo.md`.
@@ -622,7 +623,7 @@ user's review of the rendered reports before the other nine modals.
   Plain-string badges stay plain text, so a `<` or a sample value in one
   can never become markup.
 - **Modal badge style:** the same "ⓘ" as the other badges in Bootstrap's
-  `text-info`, with no background (user decision at the checkpoint
+  `text-primary`, with no background (user decision at the checkpoint
   review).
 - **Added macro argument:** `about=` supplies the badge's `aria-label`.
 - **Estimated coverage tooltip** also covers "Mapped (median)", a bar

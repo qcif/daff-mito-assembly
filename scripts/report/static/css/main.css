@@ -92,7 +92,7 @@ td.column-flag_name {
   color: var(--bs-gray);
 }
 /* A badge that opens a documentation modal: a button that looks like the
-   other badges, in info blue. */
+   other badges, in the link blue. */
 .info-badge-modal {
   padding: 0;
   border: 0;

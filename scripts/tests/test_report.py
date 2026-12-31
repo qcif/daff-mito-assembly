@@ -3310,13 +3310,13 @@ class TestInfoBadgeMacro(unittest.TestCase):
         self.assertEqual(attrs["data-bs-target"], "#doc-x")
         self.assertEqual(attrs["aria-label"], "About the gate")
         self.assertNotIn("title", attrs)
-        self.assertIn("text-info", badge["classes"])
+        self.assertIn("text-primary", badge["classes"])
 
     def test_tooltip_only_badge_has_no_modal_attributes(self):
         badge, _ = self._badge('{{ info_badge("How.") }}')
         for attr in ("data-bs-toggle", "data-bs-target", "aria-label"):
             self.assertNotIn(attr, badge["attrs"])
-        self.assertNotIn("text-info", badge["classes"])
+        self.assertNotIn("text-primary", badge["classes"])
 
 
 class TestDocModals(unittest.TestCase):
