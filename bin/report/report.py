@@ -419,6 +419,7 @@ def build_context(
     title = ORGANELLE_TITLES.get(metadata.get('organelle'), DEFAULT_TITLE)
     return {
         'title': title,
+        'doc': doc_context(),
         'subtitle_html': REPORT_SUBTITLE_HTML,
         'sample_id': metadata.get('sample_id'),
         'metadata': metadata,
@@ -450,6 +451,31 @@ def build_context(
         'depth_view': depth_view(metadata, depth_json),
         'validation_view': validation_view(metadata),
         'barcodes_view': barcodes_view(metadata, barcodes_fasta),
+    }
+
+
+def doc_context() -> dict:
+    """Constants the documentation modals quote, so that no number or
+    label is typed into a template."""
+    return {
+        'status_labels': STATUS_LABELS,
+        'species_identity_threshold': SPECIES_IDENTITY_THRESHOLD,
+        'pident_threshold': confidence.PIDENT_THRESHOLD,
+        'qcovhsp_threshold': confidence.QCOVHSP_THRESHOLD,
+        'confidence': {
+            quadrant: {
+                'label': label,
+                'completeness': confidence.axis_severity(
+                    quadrant, confidence.COMPLETENESS),
+                'completeness_tooltip': confidence.axis_tooltip(
+                    quadrant, confidence.COMPLETENESS),
+                'reference': confidence.axis_severity(
+                    quadrant, confidence.REFERENCE),
+                'reference_tooltip': confidence.axis_tooltip(
+                    quadrant, confidence.REFERENCE),
+            }
+            for quadrant, label in confidence.LABELS.items()
+        },
     }
 
 

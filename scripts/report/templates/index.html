@@ -32,11 +32,13 @@
 
     {% include 'components/sequence-display-modal.html' %}
     {% include 'components/save-modal.html' %}
+    {% include 'components/doc-modals.html' %}
   </body>
 
   <script>
     var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'))
     tooltipTriggerList.map(function (el) { return new bootstrap.Tooltip(el) })
+    initInfoBadges();
     $(document).ready(function() {
       $('.show-on-load').show();
       $('#loadingSpinner').hide();

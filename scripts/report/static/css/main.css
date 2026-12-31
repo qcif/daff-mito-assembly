@@ -91,6 +91,46 @@ td.column-flag_name {
   cursor: help;
   color: var(--bs-gray);
 }
+/* A badge that opens a documentation modal: a button that looks like the
+   other badges, in the link blue. */
+.info-badge-modal {
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.info-badge-modal:hover {
+  filter: brightness(0.8);
+}
+.info-badge-modal:focus-visible {
+  outline: 2px solid var(--bs-dark);
+  outline-offset: 2px;
+}
+/* A documentation modal opened from another modal covers and dims it. */
+.modal-backdrop ~ .modal-backdrop {
+  z-index: 1061;
+}
+.doc-modal {
+  z-index: 1062;
+}
+.doc-modal .modal-body h6 {
+  font-weight: bold;
+}
+.info-tooltip .tooltip-inner {
+  max-width: 320px;
+  text-align: left;
+}
+.info-tooltip ul,
+.info-tooltip ol {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.info-tooltip li {
+  margin-bottom: 0.2rem;
+}
 
 /* The inlined BandageNG SVG carries its own fixed width/height
    attributes, which render far larger than the column it now sits in

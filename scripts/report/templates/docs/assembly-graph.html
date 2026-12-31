@@ -1,0 +1,47 @@
+{% from "macros/doc-modal.html" import doc_modal %}
+{% from "macros/graph-colour-key.html" import colour_swatch %}
+{% set meanings = {
+    'target': 'part of the reported organelle',
+    'secondary': 'also matched the organelle, but was not chosen',
+    'off-target': 'everything else',
+    'mixed': 'shared by contigs from different groups',
+    'unknown': 'not part of any contig',
+} %}
+{% set is_pt = metadata.organelle == 'pt' %}
+{% call doc_modal("doc-assembly-graph", "Reading the assembly graph", size="xl" if is_pt else "lg") %}
+<h6>What it shows</h6>
+<p>
+  The assembler (Flye) joins overlapping reads into longer pieces. Each thick
+  line is one piece, and connections show which pieces can follow each other.
+  The layout is arbitrary and changes between runs; only the shape and the
+  connections matter. Colours show how each piece was classified:
+</p>
+<div class="row row-cols-1 row-cols-md-2 small g-1 mb-3">
+  {% for entry in assembly_view.graph_colour_key %}
+  <div class="col">{{ colour_swatch(entry.color) }}<b>{{ entry.name }}</b>: {{ meanings[entry.key] }}</div>
+  {% endfor %}
+</div>
+
+<h6>What good and bad look like</h6>
+{% if is_pt %}
+<p>
+  A chloroplast normally gives the three connected pieces below. One closed
+  loop is also complete. More pieces or loose ends mean that it was not fully
+  resolved.
+</p>
+<div class="mx-auto" style="max-width: 1000px;">{{ static.img['plastid-graph-annotated.svg'] | safe }}</div>
+{% else %}
+{{ static.img['doc-mt-graph.svg'] | safe }}
+<p class="mt-3 mb-0">
+  {% if metadata.assembly_target == 'plant_mt' %}
+  Plant mitochondrial genomes are full of repeats that recombine, so several
+  pieces and some branching are normal and do not mean the assembly failed.
+  {% else %}
+  An animal mitochondrial genome should be one closed loop. An open line may
+  be missing a short stretch. Branches or several target pieces suggest
+  mixed samples, repeats or low coverage. Loose off-target pieces are
+  common and harmless.
+  {% endif %}
+</p>
+{% endif %}
+{% endcall %}

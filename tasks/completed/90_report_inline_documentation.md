@@ -5,7 +5,7 @@
 `bin/report/report.py`, `scripts/tests/test_report.py` and spec §6a. No
 pipeline stage, container or fixture changes.
 
-**Status:** ready for execution. Scope decisions are in §7.
+**Status:** complete (2026-12-31). Scope decisions are in §7.
 **Precondition:** none. Task 83 (read depth track) has merged and is
 covered in §4.10. Task 87 is in progress and adds a report component;
 document it if it has merged when this task starts. Re-read the
@@ -48,9 +48,9 @@ implementation detail.
 - **Report size.** Figures are small inline SVG or plain HTML. Budget:
   the modals together add no more than about 60 kB to a report (the
   existing plastid graph figure alone is 14 kB).
-- **Tooltips stay.** Every badge keeps a hover tooltip. A badge that
-  opens a modal keeps a one-line tooltip too, so hover still answers
-  "what is this" and click answers "how was it worked out".
+- **Tooltip or modal, never both.** A badge that opens a modal has no
+  tooltip: the modal replaces it, so the reader is prompted to click
+  (user decision at the checkpoint review, 2026-12-31).
 - **Negative clarity (principle 7).** The documentation must describe
   `fail`, `no_assembly`, `no_barcode` and `low_coverage` consistently
   with spec §2.1.3 and §6a.4. `low_coverage` is a real, partial result
@@ -110,7 +110,7 @@ entry point for both features. Intended use:
   <b>Clean</b>: bases left after quality filtering.
 {% endcall %}
 
-{{ info_badge("How the coverage gate decides.", modal="doc-coverage-gate") }}
+{{ info_badge(modal="doc-coverage-gate", about="the coverage gate") }}
 ```
 
 - **Plain string or block.** A block body is the tooltip's HTML. Both
@@ -168,14 +168,12 @@ entry point for both features. Intended use:
 
 ### 3.3 Documentation modals
 
-- **Badge style.** A modal badge keeps the "ⓘ" icon and is coloured with
-  Bootstrap's info blue: `bg-info` as a small filled pill, or `text-info`
-  if a filled background does not suit the bare glyph. Use the theme
-  class or `var(--bs-info)`, never a hex value. Cursor is `pointer`.
-  Tooltip-only badges keep today's grey and `help` cursor. The two must
-  be distinguishable without relying on colour alone (the filled pill,
-  or an underline/outline, does this). Give the button a visible focus
-  ring.
+- **Badge style.** A modal badge keeps the "ⓘ" character, coloured with
+  Bootstrap's `text-primary` and no background or outline. Cursor is
+  `pointer`. Tooltip-only badges keep today's grey and `help` cursor.
+  Give the button a visible focus ring. A badge that stands alone or
+  beside a button takes the larger `info-badge-lg` class; one in line with
+  text takes the text's size.
 - **Shared shell.** One macro, e.g. `doc_modal(id, title)` taking its
   body as a block, renders the standard Bootstrap modal: title, close
   button, `modal-dialog-scrollable`, `modal-lg`, `aria-labelledby`.
@@ -191,9 +189,8 @@ entry point for both features. Intended use:
 - **No modal badges inside modals.** Where the thing being documented
   lives in a modal (annotation statistics, subsampling), the modal badge
   sits on the main page beside the button that opens it.
-- **Tooltip on a modal badge.** Trigger on hover only, or hide the
-  tooltip when the modal opens, so it is not left open when focus
-  returns to the badge.
+- **No tooltip on a modal badge.** It carries an `aria-label` for screen
+  readers and nothing on hover.
 - **IDs.** All documentation modal IDs start with `doc-`. Tests rely on
   this prefix.
 
@@ -413,7 +410,7 @@ the spec has known stale passages.
   (measured on the assembly after the fact, not estimated beforehand).
 - **Figure:** yes, static. One schematic depth trace annotated with an
   even stretch, a dip and a doubled stretch.
-- **Also:** the heading's long tooltip shortens to one line. The
+- **Also:** the heading's long tooltip is replaced by the modal. The
   per-contig badge tooltips come from Python and stay plain text.
 - **Sources:** the task 83 brief, `depth_view()` in
   `bin/report/report.py`.
@@ -444,12 +441,14 @@ Reformat these as rich tooltips (bold term, one line each):
 - **Estimated coverage** chart: Recruited / Subsampled / Assembled, and
   what the dashed lines are.
 
-Shorten these to one line, since the modal now carries the detail:
+Shorten **Estimate basis** to one line, since the coverage-gate modal now
+carries the detail.
 
-- **Estimate basis**, **Assembly graph**, **Genome annotation**,
-  **Read depth along the target**.
+Replace the tooltip badge with a modal badge: **Assembly graph**,
+**Genome annotation**, **Read depth along the target**. Anything the old
+tooltip said that is worth keeping goes in the modal.
 
-Add a one-line tooltip (and modal badge) where none exists today:
+Add a modal badge where there is no badge today:
 Key findings, Homology, Recovered barcodes, Annotation cross-checks,
 Plastid quadripartite structure, Annotation statistics.
 
@@ -472,7 +471,7 @@ Macro behaviour:
 - Text containing `"`, `<` and `&` does not terminate the attribute or
   inject an element, in both forms.
 - A badge with `modal=` renders as a button with the modal trigger
-  attributes, an `aria-label`, the info-blue class and a tooltip; a
+  attributes, an `aria-label` and the `text-primary` class, and no tooltip; a
   badge without it renders none of the modal attributes.
 
 Wiring, for each of: `animal_mt` ok, `plant_pt` ok, `low_coverage`,
@@ -528,8 +527,8 @@ graph and map SVGs are present), plus one terminal-status report.
 the pipeline. Check, and record the results in Outcomes:
 
 - Each modal opens by mouse, by Tab then Enter, and by Tab then Space;
-  Escape closes it; focus returns to the badge with no tooltip stuck
-  open.
+  Escape closes it; focus returns to the badge. Hovering a modal badge
+  shows no tooltip.
 - Rich tooltips show their formatting, stay inside the window at the
   right-hand edge and at a narrow width, and appear above
   `#subsamplingModal`.
@@ -555,7 +554,8 @@ does not cover this work; the unit tests and manual checks do.
 1. **Components:** the ten modals in §4. The executor may merge two
    where their content overlaps heavily, and records any merge, drop or
    addition in Outcomes.
-2. **Badge style:** same icon, Bootstrap info blue (§3.3).
+2. **Badge style:** same icon, Bootstrap primary blue; info blue was too
+   pale as text (§3.3).
 3. **Tooltips:** rich HTML, Bootstrap's own tooltip first (§3.2).
 4. **Whole-pipeline overview:** a single "How this report was produced"
    modal is out of scope; it is recorded in `tasks/todo.md`.
@@ -563,9 +563,9 @@ does not cover this work; the unit tests and manual checks do.
 
 ## 8. Spec updates
 
-- spec §6a.1: add a "self-documenting" design element. Info badges give
-  a hover tooltip, which may hold simple formatted HTML (list what is
-  allowed); a blue badge also opens a documentation modal; the rule for
+- spec §6a.1: add a "self-documenting" design element. Grey info badges
+  give a hover tooltip, which may hold simple formatted HTML (list what is
+  allowed); blue ones open a documentation modal instead; the rule for
   tooltip versus modal; documentation is inlined, and its numbers come
   from the render context.
 - spec §6a.2: in each tab's row, name the components that carry a
@@ -614,4 +614,63 @@ does not cover this work; the unit tests and manual checks do.
 
 ## Outcomes
 
-_(fill in on completion)_
+**Complete (2026-12-31).** All ten modals in §4 are in place, with none
+merged or dropped.
+
+- **Tooltip component:** Bootstrap's own. The 5.0.2 sanitiser already
+  allows every tag in §3.2, and tooltips draw above modals.
+- **HTML only for block-form badges.** The macro sets `data-bs-html` on
+  those alone, rather than `html` being on for every info badge (§3.2).
+  Plain-string badges stay plain text, so a `<` or a sample value in one
+  can never become markup.
+- **Modal badge style:** the same "ⓘ" as the other badges in Bootstrap's
+  `text-primary`, with no background (user decision at the checkpoint
+  review).
+- **Annotation statistics badge** sits in the title of the statistics
+  modal, not beside its button, at the user's request. This is an exception
+  to "No modal badges inside modals" (§3.3) and its test (§6): the
+  documentation modal opens over the statistics, which stay open behind it.
+  `info-badge-lg` had no other use and was removed.
+- **Added macro argument:** `about=` supplies the badge's `aria-label`.
+- **Estimated coverage tooltip** also covers "Mapped (median)", a bar
+  that task 83 added and §5.1 does not list.
+- **Per-contig coverage tooltip** is also a bullet list now, at the user's
+  request; §5.1 does not list it.
+- **Low coverage rarely means a truncated gene.** `qcovhsp` is the share
+  of the annotated gene (not of the reference) in the single best
+  aligned stretch, so a frame-shifting indel splits the match and lowers
+  it on a full-length gene. Over 9 animal samples from earlier runs, 9 of
+  14 genes whose length is not a multiple of 3 scored below the
+  threshold, against 15 of 79 in-frame genes. The modal says this.
+  With the user's approval, the label "Truncated fragment, well-referenced
+  clade" and its icon tooltip became "Broken or partial match", an
+  exception to §3.2.
+- **Corrections to the brief, from the code:** a barcode whose length is
+  not a multiple of 3 is flagged `frame`, not rejected (§4.9). "MITOS2
+  only" lists only the calls held back; usable ones are added to the
+  annotation (§4.3). A line in the assembly graph is a segment, not a
+  contig (§4.5).
+- **Report bug fixed:** `plant_mt` reports said MITOS2 had been run. The
+  text now follows the assembly target, not the organelle name.
+- **Task 87 merged during this task**, so `doc-barcodes` covers
+  primer-defined barcodes when the sample's panel has any.
+- **Badges follow their content:** the assembly graph and read depth badges
+  appear only when there is a graph or a depth track.
+- **`doc-assembly-graph` is `modal-xl` on `plant_pt`.** The existing
+  chloroplast figure is unreadable at `modal-lg`. It is 945 px tall, so it
+  scrolls when the browser's own toolbars take up part of a 1080p screen.
+- **`doc-annotation`** has no figure: the map's legend covers strand.
+- **Run report:** "Status breakdown" opens the same outcome modal, with
+  `error` added.
+- **Spec:** §6a.1, §6a.2, §6a.4 and §6a.5 updated. §6a.2 corrected where it
+  called a low-coverage gene a truncated fragment.
+- **Checked in headless Chrome, network blocked,** on `animal_mt`,
+  `plant_pt` and `plant_mt` integration output, a `fail` report made by
+  editing real metadata, and a run report. Every modal opens on click,
+  closes on Escape, returns focus and does not scroll at 1920 x 1080. Enter
+  and Space, tooltips at 1920 and 500 px, tooltips above
+  `#subsamplingModal`, the graph and map modals, and a cloned DOM (as "Save
+  as read-only" makes) were checked on `doc-annotation-confidence`.
+- **Firefox:** badge rendering and two modals opened by script. Keyboard
+  use and tooltips were not checked there.
+- **Size:** about 32 to 37 kB more per report (budget 60 kB).

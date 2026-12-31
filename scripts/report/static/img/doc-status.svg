@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 165" width="100%" role="img" font-family="Helvetica, Arial, sans-serif"><title>Where each outcome comes from: the check at which a sample stopped</title><defs><marker id="doc-status-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#6c757d"/></marker></defs>
+<rect x="10" y="50" width="118" height="40" rx="6" fill="#f8f9fa" stroke="#6c757d"/>
+<text x="69" y="75" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Input check</text>
+<path d="M69 90V126" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-status-arrow)"/>
+<rect x="10.0" y="130" width="118" height="26" rx="13" fill="#dc3545" stroke="none"/><text x="69" y="148" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">Invalid input</text>
+<path d="M128 70H162" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-status-arrow)"/>
+<rect x="165" y="50" width="118" height="40" rx="6" fill="#f8f9fa" stroke="#6c757d"/>
+<text x="224" y="75" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Coverage gate</text>
+<path d="M224 90V126" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-status-arrow)"/>
+<rect x="165.0" y="130" width="118" height="26" rx="13" fill="#dc3545" stroke="none"/><text x="224" y="148" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">Failed gate</text>
+<path d="M283 70H317" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-status-arrow)"/>
+<rect x="320" y="50" width="118" height="40" rx="6" fill="#f8f9fa" stroke="#6c757d"/>
+<text x="379" y="75" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Assembly</text>
+<path d="M379 90V126" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-status-arrow)"/>
+<rect x="320.0" y="130" width="118" height="26" rx="13" fill="#dc3545" stroke="none"/><text x="379" y="148" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">No assembly</text>
+<path d="M438 70H472" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-status-arrow)"/>
+<rect x="475" y="50" width="118" height="40" rx="6" fill="#f8f9fa" stroke="#6c757d"/>
+<text x="534" y="75" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Barcodes</text>
+<path d="M534 90V126" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-status-arrow)"/>
+<rect x="475.0" y="130" width="118" height="26" rx="13" fill="#ffc107" stroke="none"/><text x="534" y="148" font-size="13" fill="#212529" text-anchor="middle" font-weight="bold">No barcode</text>
+<path d="M593 70H627" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-status-arrow)"/>
+<rect x="635.0" y="57" width="110" height="26" rx="13" fill="#198754" stroke="none"/><text x="690" y="75" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">OK</text>
+<path d="M224 50V22H632" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-status-arrow)" stroke-dasharray="4 3"/>
+<rect x="635.0" y="9" width="110" height="26" rx="13" fill="#ffc107" stroke="none"/><text x="690" y="27" font-size="13" fill="#212529" text-anchor="middle" font-weight="bold">Low coverage</text>
+<text x="425" y="16" font-size="12" fill="#6c757d" text-anchor="middle">assembled anyway, and flagged</text>
+</svg>

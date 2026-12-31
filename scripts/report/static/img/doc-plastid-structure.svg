@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 222" width="100%" role="img" font-family="Helvetica, Arial, sans-serif"><title>The four plastome regions as a circle, in the two forms that differ only in the direction of the SSC</title><defs><marker id="doc-plastid-structure-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#6c757d"/></marker></defs>
+<path d="M202.5 40.0A72 72 0 1 1 177.8 180.5" fill="none" stroke="#7f9cc8" stroke-width="16"/>
+<path d="M173.0 178.8A72 72 0 0 1 129.6 127.0" fill="none" stroke="#8cba80" stroke-width="16"/>
+<path d="M128.7 122.0A72 72 0 0 1 137.6 76.0" fill="none" stroke="#d6b16f" stroke-width="16"/>
+<path d="M140.3 71.7A72 72 0 0 1 197.5 40.0" fill="none" stroke="#8cba80" stroke-width="16"/>
+<text x="298" y="134" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">LSC</text>
+<text x="123" y="181" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">IRb</text>
+<text x="99" y="97" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">SSC</text>
+<text x="152" y="30" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">IRa</text>
+<path d="M148.4 118.3A52 52 0 0 1 154.5 86.8" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-plastid-structure-arrow)"/>
+<path d="M200 26V52" stroke="#dc3545" stroke-width="2.5"/>
+<text x="208" y="24" font-size="13" fill="#dc3545" text-anchor="start" font-weight="bold">Start (next to psbA)</text>
+<text x="200" y="214" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Reported sequence</text>
+<text x="200" y="109" font-size="12" fill="#6c757d" text-anchor="middle">position runs</text>
+<text x="200" y="124" font-size="12" fill="#6c757d" text-anchor="middle">clockwise</text>
+<path d="M562.5 40.0A72 72 0 1 1 537.8 180.5" fill="none" stroke="#7f9cc8" stroke-width="16"/>
+<path d="M533.0 178.8A72 72 0 0 1 489.6 127.0" fill="none" stroke="#8cba80" stroke-width="16"/>
+<path d="M488.7 122.0A72 72 0 0 1 497.6 76.0" fill="none" stroke="#d6b16f" stroke-width="16"/>
+<path d="M500.3 71.7A72 72 0 0 1 557.5 40.0" fill="none" stroke="#8cba80" stroke-width="16"/>
+<text x="658" y="134" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">LSC</text>
+<text x="483" y="181" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">IRb</text>
+<text x="459" y="97" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">SSC</text>
+<text x="512" y="30" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">IRa</text>
+<path d="M514.5 86.8A52 52 0 0 0 508.4 118.3" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-plastid-structure-arrow)"/>
+<text x="560" y="214" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Alternative form</text>
+<text x="560" y="109" font-size="12" fill="#6c757d" text-anchor="middle">SSC reads the</text>
+<text x="560" y="124" font-size="12" fill="#6c757d" text-anchor="middle">other way</text>
+</svg>

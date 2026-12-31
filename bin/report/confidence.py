@@ -30,7 +30,8 @@ UNSCORED = "unscored"
 
 LABELS = {
     COMPLETE_WELL_REFERENCED: "Complete gene, well-referenced clade",
-    TRUNCATED_WELL_REFERENCED: "Truncated fragment, well-referenced clade",
+    TRUNCATED_WELL_REFERENCED: (
+        "Broken or partial match, well-referenced clade"),
     COMPLETE_UNDER_REFERENCED: "Complete gene, under-referenced clade",
     FRAGMENTARY: "Fragmentary, under-referenced clade",
     UNSCORED: "Unscored — no reference hit for this gene",
@@ -41,8 +42,9 @@ DESCRIPTIONS = {
         "High identity and high coverage against the reference panel."
     ),
     TRUNCATED_WELL_REFERENCED: (
-        "High identity but low coverage — a truncated fragment of a "
-        "well-referenced gene."
+        "High identity but low coverage — only part of this gene matches "
+        "in one stretch. It may be cut short, or full length with an "
+        "indel that breaks the match."
     ),
     COMPLETE_UNDER_REFERENCED: (
         "Low identity but high coverage — a complete gene in an "
@@ -82,8 +84,9 @@ AXIS_TOOLTIPS = {
             "completeness threshold."
         ),
         "warning": (
-            "Truncated fragment — query coverage (qcovhsp) is below "
-            "the completeness threshold. Treat this call as tentative."
+            "Broken or partial match — query coverage (qcovhsp) is below "
+            "the completeness threshold. The gene may be cut short, or an "
+            "indel may break the match. Treat this call as tentative."
         ),
         "unscored": (
             "Unscored — no blastp hit against this gene's own "

@@ -1,0 +1,26 @@
+{# Every documentation modal, each under the same condition as the info
+   badge that opens it. #}
+{% include "docs/status.html" %}
+{% if sample_status != 'invalid_input' %}
+{% include "docs/coverage-gate.html" %}
+{% if metadata.assembly_target == 'animal_mt' %}
+{% include "docs/annotation-crosscheck.html" %}
+{% endif %}
+{% endif %}
+{% if not terminal %}
+{% include "docs/homology.html" %}
+{% if depth_view %}
+{% include "docs/read-depth.html" %}
+{% endif %}
+{% if graph_svg %}
+{% include "docs/assembly-graph.html" %}
+{% endif %}
+{% if assembly_view.plastid and assembly_view.plastid.branch != 'not_applicable' %}
+{% include "docs/plastid-structure.html" %}
+{% endif %}
+{% include "docs/annotation.html" %}
+{% if assembly_view.cds_scores %}
+{% include "docs/annotation-confidence.html" %}
+{% endif %}
+{% include "docs/barcodes.html" %}
+{% endif %}

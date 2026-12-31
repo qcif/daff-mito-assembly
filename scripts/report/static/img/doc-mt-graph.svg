@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 182" width="100%" role="img" font-family="Helvetica, Arial, sans-serif"><title>A single closed loop beside a branched, fragmented graph</title>
+<circle cx="170" cy="80" r="52" fill="none" stroke="#2ca02c" stroke-width="9"/>
+<text x="170" y="158" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">One closed loop</text>
+<text x="170" y="175" font-size="12" fill="#6c757d" text-anchor="middle">a complete circular genome</text>
+<path d="M440 60C470 20 520 20 540 60S600 120 630 80" fill="none" stroke="#2ca02c" stroke-width="9" stroke-linecap="round"/>
+<path d="M540 60C520 105 470 120 445 100" fill="none" stroke="#ff7f0e" stroke-width="9" stroke-linecap="round"/>
+<path d="M470 135H540M585 25H650" stroke="#7f7f7f" stroke-width="9" stroke-linecap="round"/>
+<text x="545" y="158" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Branches and loose pieces</text>
+<text x="545" y="175" font-size="12" fill="#6c757d" text-anchor="middle">joins the assembler could not settle</text>
+</svg>

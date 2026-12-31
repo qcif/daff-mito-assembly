@@ -1,0 +1,59 @@
+{% from "macros/doc-modal.html" import doc_modal %}
+{% set target = metadata.assembly_target %}
+{% call doc_modal("doc-annotation", "Genome annotation and the map") %}
+<h6>What was done</h6>
+<p>
+  Protein-coding genes were found by aligning known proteins from related
+  organelles to the genome (with miniprot).
+  {% if target == 'animal_mt' %}
+  MITOS2 added the tRNA and rRNA genes, and any standard gene that miniprot
+  missed.
+  {% elif target == 'plant_pt' %}
+  barrnap added the tRNA and rRNA genes.
+  {% else %}
+  tRNA and rRNA genes are not annotated for this target.
+  {% endif %}
+</p>
+
+<h6>What the map shows</h6>
+<ul>
+  <li>
+    <b>Position</b>: genes in order around the genome, clockwise from
+    position 1.
+    {% if assembly_view.rotation %}
+    The notes above the map say how the start was chosen.
+    {% elif assembly_view.plastid and assembly_view.plastid.substitution_applied %}
+    Position 1 is the start of the LSC, as in published genomes.
+    {% endif %}
+  </li>
+  <li><b>Outer and inner rings</b>: genes on the forward (+) and reverse (−) strands.</li>
+  <li>
+    <b>Gene names</b>: only barcode genes are labelled. A label means the gene
+    was found, <b>not</b> that its barcode was recovered; see the Barcodes
+    tab. Hover over any gene for its details.
+  </li>
+  {% if assembly_view.plastid and assembly_view.plastid.substitution_applied %}
+  <li>
+    <b>Two maps</b>: chloroplasts exist in two forms that differ in the
+    direction of one region (SSC). The first map is the reported one.
+  </li>
+  {% endif %}
+  {% if assembly_view.n_secondary_loci %}
+  <li>
+    <b>Duplicates</b>: weaker second matches for a gene. These genomes have one
+    copy of each gene, so only the best match is annotated.
+  </li>
+  {% endif %}
+</ul>
+
+<h6>What good and bad look like</h6>
+<p class="mb-0">
+  A complete genome has genes spread around the whole circle. Large empty
+  stretches or missing genes can mean an incomplete assembly{% if target == 'plant_mt' %}, although plant
+  mitochondria naturally have long stretches without genes{% endif %}.
+  {% if assembly_view.known_gaps %}
+  Check <b>Known limitations of this annotation</b> first: it lists genes this
+  method never finds.
+  {% endif %}
+</p>
+{% endcall %}

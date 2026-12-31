@@ -1,0 +1,77 @@
+{% from "macros/doc-modal.html" import doc_modal %}
+{% from "macros/confidence-icon.html" import render_confidence_icon %}
+
+{% macro confidence_cell(entry) %}
+<td>
+  <div class="fw-bold">{{ entry.label }}</div>
+  Completeness {{ render_confidence_icon(entry.completeness, entry.completeness_tooltip) }}
+  <span class="ms-3">Reference {{ render_confidence_icon(entry.reference, entry.reference_tooltip) }}</span>
+</td>
+{% endmacro %}
+
+{% call doc_modal("doc-annotation-confidence", "How annotated genes are scored") %}
+{% set grid = doc.confidence %}
+{% set pident = '{:g}%'.format(doc.pident_threshold) %}
+{% set qcovhsp = '{:g}%'.format(doc.qcovhsp_threshold) %}
+<h6>What was done</h6>
+<p>
+  Each protein-coding gene found on this genome was translated and compared
+  (with BLAST) against reference proteins for the same gene from other
+  species. The best match gives two separate measurements.
+</p>
+
+<h6>What the values mean</h6>
+<ul>
+  <li>
+    <b>Identity</b>: how similar the matching part is to the closest
+    reference protein. It sets the <b>Reference</b> icon, and mostly reflects how closely related
+    the available references are.
+  </li>
+  <li>
+    <b>Coverage</b>: how much of the annotated gene lines up with that
+    reference in one unbroken stretch. It sets the <b>Completeness</b> icon.
+  </li>
+</ul>
+
+<table class="table table-bordered small text-center align-middle" id="doc-confidence-grid">
+  <thead>
+    <tr>
+      <td></td>
+      <th scope="col">Coverage below {{ qcovhsp }}</th>
+      <th scope="col">Coverage {{ qcovhsp }} or more</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th scope="row">Identity {{ pident }} or more</th>
+      {{ confidence_cell(grid.truncated_well_referenced) }}
+      {{ confidence_cell(grid.complete_well_referenced) }}
+    </tr>
+    <tr>
+      <th scope="row">Identity below {{ pident }}</th>
+      {{ confidence_cell(grid.fragmentary) }}
+      {{ confidence_cell(grid.complete_under_referenced) }}
+    </tr>
+    <tr>
+      <th scope="row">No match</th>
+      <td colspan="2">
+        <b>Unscored</b> {{ render_confidence_icon(grid.unscored.completeness, grid.unscored.completeness_tooltip) }}:
+        nothing to compare with. This is not a score of zero.
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<h6>What good and bad look like</h6>
+<p>
+  Low identity with high coverage is <b>not a failure</b>: it is expected when
+  the sample's group has few reference sequences. Low coverage deserves a
+  closer look. The gene may be cut short, but often it is full length and a
+  small assembly error (an extra or missing base) breaks the match partway.
+  Compare its start and end with the length you expect.
+</p>
+<p class="mb-0">
+  The scores are for review only. They never remove a gene or change the
+  sample's result.
+</p>
+{% endcall %}

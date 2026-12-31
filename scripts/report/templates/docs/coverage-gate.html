@@ -1,0 +1,62 @@
+{% from "macros/doc-modal.html" import doc_modal %}
+{% set gate = validation_view.gate %}
+{% set floors = validation_view.charts.coverage.floors %}
+{% set cov = gate.estimated_cov %}
+{% call doc_modal("doc-coverage-gate", "Recruitment and the coverage gate") %}
+<h6>What was done</h6>
+<p>
+  Most reads come from the nucleus, so reads are kept only if they align to
+  reference genomes for the declared organelle (<b>recruitment</b>). The
+  gate then checks that there are enough of them to assemble.
+</p>
+{{ static.img['doc-recruitment.svg'] | safe }}
+
+<h6 class="mt-3">What the values mean</h6>
+<p>
+  Coverage is how many times over the reads would cover the organelle: bases
+  counted, divided by its usual size. <b>Estimate basis</b> says what was
+  counted.
+  {% if gate.coverage_basis == 'target_aligned' %}
+  Here only the aligned part of each read counts. Otherwise a long nuclear
+  read with a short organelle-like stretch would count in full.
+  {% elif gate.coverage_basis == 'target_assigned' %}
+  Here whole reads count, so nuclear reads with a short organelle-like
+  stretch can push the estimate too high.
+  {% elif gate.coverage_basis == 'total_recruited' %}
+  Here every recruited read counts in full, so the estimate may be too high.
+  {% endif %}
+  {% if gate.sibling_panels_scored %}
+  Plant chloroplasts and mitochondria share sequence, so reads that match
+  the other organelle at least as well are left out.
+  {% endif %}
+</p>
+{% if floors.hard_min is not none and floors.warn is not none and floors.max is not none %}
+{% set zones = [
+    ('Fail', 'below %s×' % floors.hard_min, 'not assembled', 'bg-danger text-white',
+     cov is not none and cov < floors.hard_min),
+    ('Low coverage', '%s× to %s×' % (floors.hard_min, floors.warn), 'assembled, with a warning', 'bg-warning text-dark',
+     cov is not none and floors.hard_min <= cov < floors.warn),
+    ('OK', '%s× to %s×' % (floors.warn, floors.max), 'assembled', 'bg-success text-white',
+     cov is not none and floors.warn <= cov <= floors.max),
+    ('OK, subsampled', 'above %s×' % floors.max, 'cut to %s×, then assembled' % floors.max, 'bg-success text-white',
+     cov is not none and cov > floors.max),
+] %}
+<div class="row g-1 text-center small mb-3" id="doc-coverage-zones">
+  {% for name, range, action, css, current in zones %}
+  <div class="col d-flex flex-column">
+    <div class="{{ css }} rounded p-2 flex-grow-1"><b>{{ name }}</b><br>{{ range }}<br>{{ action }}</div>
+    {% if current %}<div class="fw-bold">&#9650; This sample: {{ cov }}×</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h6>What good and bad look like</h6>
+<p class="mb-0">
+  <b>Low coverage</b> is a real but possibly incomplete result, not a failure.
+  Very deep samples are randomly subsampled because too many reads tangle the
+  assembly; the random seed is recorded so the choice can be repeated.
+  <b>Assembled</b> coverage is the assembler's own measurement and need not
+  match the estimate.
+</p>
+{% endcall %}

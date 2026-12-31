@@ -661,6 +661,20 @@ class TestRender(unittest.TestCase):
             self.assertIn("deduplicated-flag", out.read_text())
 
 
+class TestStatusModal(unittest.TestCase):
+
+    def test_status_modal_explains_every_status(self):
+        html = render_rows()
+        self.assertEqual(html.count('data-bs-target="#doc-status"'), 1)
+        self.assertEqual(html.count('id="doc-status"'), 1)
+        start = html.index('id="doc-status-table"')
+        table = html[start:html.index("</table>", start)]
+        for label in run_report_mod.STATUS_LABELS.values():
+            self.assertIn(label, table)
+        self.assertNotIn("<td></td>", table)
+        self.assertNotIn("This sample", table)
+
+
 class TestRenderFailureFallback(unittest.TestCase):
     """Case 6 — a rendering defect must not take run_manifest.json
     down with it (CONSTITUTION rule 8, mirroring collate.py §5.2)."""

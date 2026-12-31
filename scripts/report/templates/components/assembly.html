@@ -1,17 +1,7 @@
 {% from "macros/download-icon.html" import download_icon %}
 {% from "macros/confidence-icon.html" import render_confidence_icon %}
 {% from "macros/info-badge.html" import info_badge %}
-
-{% macro render_graph_colour_key(entries) %}
-<div class="small d-flex flex-wrap gap-3 mb-3">
-  {% for b in entries %}
-  <span class="d-inline-flex align-items-center">
-    <span style="display:inline-block;width:0.9em;height:0.9em;border-radius:2px;background-color:{{ b.color }};margin-right:0.35em;border:1px solid #0003;"></span>
-    {{ b.name }}
-  </span>
-  {% endfor %}
-</div>
-{% endmacro %}
+{% from "macros/graph-colour-key.html" import render_graph_colour_key %}
 
 {% if terminal %}
 <div class="alert alert-secondary">
@@ -118,10 +108,17 @@
 
     {% if assembly_view.coverage_chart.bars or assembly_view.coverage_chart.mapped %}
     <div class="col-sm-5">
-      {% set mapped_help = "Diamonds: median depth of the assembled reads mapped back onto each final target contig by this workflow. Depth along each contig is charted in the Validation tab. " if assembly_view.coverage_chart.mapped else "" %}
       <h4 class="h6 text-center">
         Per-contig coverage
-        {{ info_badge("Bars: mean coverage per contig, as estimated by the assembler (Flye). " ~ mapped_help ~ "Off-target contigs are summarised as a single bar showing their length-weighted mean, with whiskers from the lowest to the highest contig; per-contig figures are in Contig statistics.") }}
+        {% call info_badge() %}
+        <ul>
+          <li><b>Bars</b>: mean coverage of each contig, from the assembler (Flye)</li>
+          {% if assembly_view.coverage_chart.mapped %}
+          <li><b>Diamonds</b>: median depth of reads mapped back onto each target contig; charted in the Validation tab</li>
+          {% endif %}
+          <li><b>Off-target</b>: one bar for all of them (length-weighted mean), with whiskers from lowest to highest; see Contig statistics for each</li>
+        </ul>
+        {% endcall %}
       </h4>
       <div id="contig-coverage-chart" style="width: 100%;"></div>
       <script>
@@ -213,7 +210,7 @@
     <div class="col-sm-3">
       <h4 class="h6">
         Assembly graph
-        {{ info_badge("Produced with the Bandage tool. Each line is a contig; connections show where the assembler found overlapping or ambiguous joins between them. A single simple loop for the target organelle is the ideal outcome. Open the fullscreen view for hover details and more on how to read it.") }}
+        {% if graph_svg %}{{ info_badge(modal="doc-assembly-graph", about="the assembly graph") }}{% endif %}
       </h4>
       {% if graph_svg %}
       <div id="assembly-graph" class="my-3" role="button" tabindex="0" style="cursor: zoom-in;"
@@ -227,12 +224,6 @@
         body (§3.7) so the fullscreen view keeps its key too.
       #}
       {{ render_graph_colour_key(assembly_view.graph_colour_key) }}
-      {% if metadata.organelle == 'pt' %}
-      <button type="button" class="btn btn-sm btn-outline-secondary"
-        data-bs-toggle="modal" data-bs-target="#plastidGraphGuideModal">
-        Info: reading a chloroplast graph
-      </button>
-      {% endif %}
       {% elif diagnostic_notices.graph_svg %}
       <p class="alert alert-info small text-break" id="graph-unavailable">{{ diagnostic_notices.graph_svg }}</p>
       {% else %}
@@ -240,28 +231,6 @@
       {% endif %}
     </div>
   </div>
-
-  {% if graph_svg and metadata.organelle == 'pt' %}
-  <div class="modal fade" id="plastidGraphGuideModal" tabindex="-1"
-    aria-labelledby="plastidGraphGuideModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-scrollable">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="plastidGraphGuideModalLabel">
-            Reading a chloroplast assembly graph
-          </h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"
-            aria-label="Close"></button>
-        </div>
-        <div class="modal-body">
-          <div style="width: 100%;">
-            {{ static.img['plastid-graph-annotated.svg'] | safe }}
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  {% endif %}
 
   <div class="modal fade" id="contigStatsModal" tabindex="-1"
     aria-labelledby="contigStatsModalLabel" aria-hidden="true">
@@ -316,19 +285,8 @@
             id="assembly-graph-modal-body"></div>
           {{ render_graph_colour_key(assembly_view.graph_colour_key) }}
           <p class="small text-muted text-center" style="max-width: 700px;">
-            Each line is a contig; connections between lines show where
-            the assembler found overlapping or ambiguous joins between
-            them. A single simple loop for the target organelle is the
-            ideal outcome — extra knots or many disconnected pieces
-            point to a messier assembly. Hover a node to see its
-            segment name, which contig(s) it belongs to, and which
-            binning bucket those contig(s) fell into. Node colour
-            matches the contig table and coverage chart above: green
-            for target, orange for secondary, grey for off-target. A
-            node shared between contigs in different buckets is shown
-            in purple ("mixed") rather than assigned to just one, and
-            a node with no classified contig stays a lighter neutral
-            grey ("unknown").
+            Hover over a piece to see its name, the contigs it belongs to
+            and how they were classified.
           </p>
         </div>
       </div>
@@ -345,7 +303,10 @@
 
 {% if assembly_view.plastid and assembly_view.plastid.branch != 'not_applicable' %}
 <section>
-  <h4>Plastid quadripartite structure</h4>
+  <h4>
+    Plastid quadripartite structure
+    {{ info_badge(modal="doc-plastid-structure", about="plastid structure") }}
+  </h4>
   <table class="table table-striped table-sm my-3" style="max-width: 600px;">
     <tr><td class="fw-bold">Edge count</td><td>{{ assembly_view.plastid.edge_count }}</td></tr>
     <tr><td class="fw-bold">LSC edge</td><td>{{ assembly_view.plastid.lsc_edge }}</td></tr>
@@ -372,7 +333,7 @@
 <section>
   <h3>
     Genome annotation
-    {{ info_badge("This map lays out the assembled organelle genome as a circular sequence, with each annotated gene shown at its approximate position and reading direction. It's a visual summary of what genes were found and where — not a confidence measure, see the annotation confidence table below for that. Labelled genes are barcode panel loci that were annotated — not a claim that the barcode was successfully recovered; see the Barcodes tab for that.") }}
+    {{ info_badge(modal="doc-annotation", about="genome annotation") }}
   </h3>
   <div class="row my-3 justify-content-center">
     <div class="col-12" style="max-width: 1100px;">
@@ -478,8 +439,9 @@
     <div class="modal-dialog modal-dialog-scrollable modal-xl">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title" id="confidenceModalLabel">
-            Annotation confidence
+          <h5 class="modal-title">
+            <span id="confidenceModalLabel">Annotation confidence</span>
+            {{ info_badge(modal="doc-annotation-confidence", about="annotation confidence") }}
           </h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal"
             aria-label="Close"></button>

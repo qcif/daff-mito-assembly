@@ -1,0 +1,29 @@
+{% from "macros/doc-modal.html" import doc_modal %}
+{% set low_depth = '{:g}×'.format(depth_view.tracks[0].low_depth) %}
+{% call doc_modal("doc-read-depth", "Read depth along the target") %}
+<h6>What was done</h6>
+<p>
+  The reads that built the assembly were mapped back onto the finished
+  sequence, and the reads covering each position were counted. The coverage
+  gate's figure is an estimate made <i>before</i> assembly; this is a
+  measurement made afterwards, so the two can differ.
+</p>
+{{ static.img['doc-read-depth.svg'] | safe }}
+
+<h6 class="mt-3">What the values mean</h6>
+<ul>
+  <li><b>Median</b>: the typical depth.</li>
+  <li><b>90% range</b>: how even the depth is; narrower is better.</li>
+  <li><b>&lt;{{ low_depth }}</b>: share of positions where few reads support the sequence.</li>
+  <li><b>Zero coverage</b>: positions that no read supports.</li>
+</ul>
+
+<h6>What good and bad look like</h6>
+<p class="mb-0">
+  Even depth supports the assembly. A stretch near zero may be a wrong join.
+  A stretch at about double may be a repeat that the assembler merged, or
+  reads from nuclear copies of the organelle. Gentle waves are normal, and so
+  is a fall at the ends of a linear contig. Depth is for review only: it never
+  changes the result.
+</p>
+{% endcall %}

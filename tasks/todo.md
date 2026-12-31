@@ -240,7 +240,10 @@ sections are unscheduled backlog.
   the start from `workflow.start` (launcher time) and the end from the
   clock inside the `COLLATE` container (UTC). East of UTC the end falls
   before the start and wall time shows 00:00:00. Pass both with an offset.
-- (task 83, 2026-12-31) "Annotation cross-checks" misspells "independent".
+- (task 90, 2026-12-31) **`invalid_length` explanation is out of date.**
+  `BARCODE_DROPOUT_REASONS` says the length is not a multiple of 3. Such a
+  barcode now ships with a `frame` badge; the reason only means that no
+  usable sequence could be cut out.
 
 ## Test + CI backlog
 
@@ -311,6 +314,9 @@ sections are unscheduled backlog.
   annotation → barcodes). Task 90 documents each component separately
   and left this out of scope (2026-12-31). Build it on task 90's modal
   mechanism, and consider reusing it in `run-report.html`.
+- **`test_annotation_gff.py` cannot run by itself.** It never adds `bin/`
+  to `sys.path`, so `from src import logs` fails unless another test
+  module ran first (2026-12-31).
 
 ## From task 64 (§7 follow-up)
 
