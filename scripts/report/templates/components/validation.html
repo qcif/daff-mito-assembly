@@ -52,7 +52,14 @@
         <tr>
           <td class="fw-bold text-nowrap">
             Status
-            {{ info_badge("The outcome of comparing the estimated coverage against the fail/warn floors below: pass, low_coverage (assembled anyway, flagged), or fail (assembly not attempted).") }}
+            {% call info_badge() %}
+            How the estimated coverage compares with the fail and warn floors:
+            <ul>
+              <li><b>ok</b>: at or above the warn floor</li>
+              <li><b>low_coverage</b>: between the floors; assembled anyway and flagged</li>
+              <li><b>fail</b>: below the fail floor; assembly not attempted</li>
+            </ul>
+            {% endcall %}
           </td>
           <td class="text-center">
             <span class="fs-5">
@@ -209,14 +216,30 @@
         <div class="col-md-6 text-center">
           <h5 class="text-center">
             Read recruitment
-            {{ info_badge("Raw: all bases in the submitted reads. Clean: bases left after quality filtering (CHOPPER + FILTLONG). Recruited: clean bases in the reads RECRUIT kept after aligning them to this target's organelle reference panel — the pool the coverage gate and the assembler work from.") }}
+            {% call info_badge() %}
+            <ul>
+              <li><b>Raw</b>: all bases in the submitted reads</li>
+              <li><b>Clean</b>: bases left after quality filtering</li>
+              <li><b>Recruited</b>: clean bases in reads that align to the target's organelle references; these go to the coverage gate and the assembler</li>
+            </ul>
+            {% endcall %}
           </h5>
           <div id="bases-chart" style="height: 220px;"></div>
         </div>
         <div class="col-md-6 text-center">
           <h5 class="text-center">
             Estimated {{ organelle_name | lower }} coverage
-            {{ info_badge("Recruited: coverage estimated from the recruited reads, counted as the 'Estimate basis' row states, divided by the nominal organelle size — the figure the coverage gate evaluates. Subsampled (shown only when subsampling ran): the same estimate after random subsampling down to the max ceiling. Assembled: the assembler's (Flye) own mean depth on each selected target contig. Mapped (median): the reads that were assembled, mapped back onto the final target sequence by this workflow, median over every position. Dashed lines mark the fail/warn/max coverage floors.") }}
+            {% call info_badge() %}
+            <ul>
+              <li><b>Recruited</b>: estimate from the recruited reads; the coverage gate uses this</li>
+              {% if validation_view.estimate.subsampled %}
+              <li><b>Subsampled</b>: the same estimate after random subsampling</li>
+              {% endif %}
+              <li><b>Assembled</b>: the assembler's own mean depth on each target contig</li>
+              <li><b>Mapped (median)</b>: assembled reads mapped back onto the final sequence</li>
+            </ul>
+            Dashed lines: the gate's fail, warn and max levels.
+            {% endcall %}
           </h5>
           <div id="coverage-chart" style="height: 220px;"></div>
         </div>

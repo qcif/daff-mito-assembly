@@ -1,0 +1,19 @@
+{# Shell for a documentation modal; the body is the call block. IDs start
+   with `doc-`. Include it at body level, never inside another modal. #}
+{% macro doc_modal(id, title) %}
+<div class="modal fade doc-modal" id="{{ id }}" tabindex="-1"
+  aria-labelledby="{{ id }}-label" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="{{ id }}-label">{{ title }}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"
+          aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        {{ caller() }}
+      </div>
+    </div>
+  </div>
+</div>
+{% endmacro %}

@@ -33,7 +33,11 @@ import re
 import sys
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
+from unittest import mock
+
+from jinja2 import Environment, FileSystemLoader
 
 BIN_DIR = Path(__file__).resolve().parents[2] / "bin"
 REPO_ROOT = BIN_DIR.parent
@@ -3217,3 +3221,186 @@ class TestBarcodeGeneticCodeBadge(unittest.TestCase):
         for table_id in (None, ""):
             self.assertNotIn(
                 "(NCBI translation table", self._html(table_id))
+
+
+INFO_BADGE_IMPORT = (
+    '{% from "macros/info-badge.html" import info_badge %}')
+VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    "meta", "source", "track", "wbr",
+}
+DOC_PREFIX = "doc-"
+
+
+class _PageParser(HTMLParser):
+    """Collects each element's attributes, and whether it sits inside a
+    `.modal`."""
+
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.elements = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = (attrs.get("class") or "").split()
+        self.elements.append({
+            "tag": tag, "attrs": attrs, "classes": classes,
+            "in_modal": any(is_modal for _, is_modal in self.stack),
+        })
+        if tag not in VOID_TAGS:
+            self.stack.append((tag, "modal" in classes))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag not in VOID_TAGS:
+            self.stack.pop()
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                return
+
+
+def _elements(html):
+    parser = _PageParser()
+    parser.feed(html)
+    return parser.elements
+
+
+class TestInfoBadgeMacro(unittest.TestCase):
+
+    def _badge(self, source):
+        j2 = Environment(loader=FileSystemLoader(str(TEMPLATE_DIR)))
+        html = j2.from_string(INFO_BADGE_IMPORT + source).render()
+        elements = _elements(html)
+        self.assertEqual(len(elements), 1, msg=html)
+        return elements[0], html
+
+    def test_plain_string_is_the_tooltip(self):
+        badge, _ = self._badge('{{ info_badge("Plain text.") }}')
+        self.assertEqual(badge["tag"], "span")
+        self.assertEqual(badge["attrs"]["title"], "Plain text.")
+        self.assertNotIn("data-bs-html", badge["attrs"])
+
+    def test_block_markup_is_escaped_in_source_and_decodes_back(self):
+        badge, html = self._badge(
+            "{% call info_badge() %}\n<b>Raw</b>: all<br>x\n{% endcall %}")
+        self.assertIn("&lt;b&gt;Raw&lt;/b&gt;", html)
+        self.assertEqual(badge["attrs"]["title"], "<b>Raw</b>: all<br>x")
+        self.assertEqual(badge["attrs"]["data-bs-html"], "true")
+
+    def test_special_characters_stay_inside_the_attribute(self):
+        text = """a "quoted" <5x & it's <img src=x>"""
+        for source in (
+            "{{ info_badge('" + text.replace("'", "\\'") + "') }}",
+            "{% call info_badge() %}" + text + "{% endcall %}",
+        ):
+            badge, _ = self._badge(source)
+            self.assertEqual(badge["attrs"]["title"], text, msg=source)
+
+    def test_modal_badge_is_a_labelled_button(self):
+        badge, _ = self._badge(
+            '{{ info_badge("How.", modal="doc-x", about="the gate") }}')
+        self.assertEqual(badge["tag"], "button")
+        attrs = badge["attrs"]
+        self.assertEqual(attrs["type"], "button")
+        self.assertEqual(attrs["data-bs-toggle"], "modal")
+        self.assertEqual(attrs["data-bs-target"], "#doc-x")
+        self.assertEqual(attrs["aria-label"], "About the gate")
+        self.assertEqual(attrs["title"], "How.")
+        self.assertIn("bg-info", badge["classes"])
+
+    def test_tooltip_only_badge_has_no_modal_attributes(self):
+        badge, _ = self._badge('{{ info_badge("How.") }}')
+        for attr in ("data-bs-toggle", "data-bs-target", "aria-label"):
+            self.assertNotIn(attr, badge["attrs"])
+        self.assertNotIn("bg-info", badge["classes"])
+
+
+class TestDocModals(unittest.TestCase):
+
+    def _pages(self):
+        yield "animal_mt", _render(INT_ANIMAL_METADATA)
+        yield "plant_pt", _render(INT_PLANT_PT_METADATA)
+        for status in report_mod.STATUS_LABELS:
+            metadata = base_metadata_with_scores()
+            metadata["sample_status"] = status
+            yield status, _render(metadata)
+
+    def test_triggers_and_modals_match_one_to_one(self):
+        for name, html in self._pages():
+            elements = _elements(html)
+            modals = [
+                e["attrs"]["id"] for e in elements
+                if "modal" in e["classes"]
+                and e["attrs"].get("id", "").startswith(DOC_PREFIX)]
+            targets = {
+                e["attrs"]["data-bs-target"][1:] for e in elements
+                if e["attrs"].get("data-bs-target", "").startswith(
+                    "#" + DOC_PREFIX)}
+            self.assertEqual(sorted(modals), sorted(targets), msg=name)
+
+    def test_nothing_is_nested_in_another_modal(self):
+        for name, html in self._pages():
+            for e in _elements(html):
+                if "doc-modal" in e["classes"] \
+                        or "info-badge-modal" in e["classes"]:
+                    self.assertFalse(e["in_modal"], msg=(name, e))
+
+    def test_element_ids_are_unique(self):
+        for name, html in self._pages():
+            ids = [
+                e["attrs"]["id"] for e in _elements(html)
+                if e["attrs"].get("id")]
+            repeated = {i for i in ids if ids.count(i) > 1}
+            self.assertEqual(repeated, set(), msg=name)
+
+    def test_annotation_confidence_absent_without_its_table(self):
+        for metadata in (base_metadata("ok"), base_metadata("fail")):
+            self.assertNotIn("doc-annotation-confidence", _render(metadata))
+
+    def _confidence_grid(self):
+        html = _render(base_metadata_with_scores())
+        start = html.index('id="doc-confidence-grid"')
+        return html[start:html.index("</table>", start)]
+
+    def test_confidence_thresholds_follow_the_constants(self):
+        with mock.patch.object(confidence, "PIDENT_THRESHOLD", 41.5), \
+                mock.patch.object(confidence, "QCOVHSP_THRESHOLD", 63.0):
+            grid = self._confidence_grid()
+        self.assertIn("Identity 41.5% or more", grid)
+        self.assertIn("Identity below 41.5%", grid)
+        self.assertIn("Coverage 63% or more", grid)
+        self.assertIn("Coverage below 63%", grid)
+
+    def test_confidence_grid_cells_match_the_classifier(self):
+        cells = re.findall(
+            r'<div class="fw-bold">([^<]+)</div>', self._confidence_grid())
+        high, low = 100.0, 0.0
+        self.assertEqual(cells, [
+            confidence.label(confidence.classify(pident, qcovhsp))
+            for pident in (high, low) for qcovhsp in (low, high)])
+
+
+class TestRichTooltips(unittest.TestCase):
+
+    def _titles(self, metadata):
+        return [
+            e["attrs"]["title"] for e in _elements(_render(metadata))
+            if e["attrs"].get("data-bs-html") == "true"]
+
+    def test_subsampled_entry_follows_subsampling(self):
+        metadata = base_metadata("ok")
+        for subsampled in (True, False):
+            metadata["coverage"]["estimate"]["subsampled"] = subsampled
+            title = next(
+                t for t in self._titles(metadata) if "Assembled" in t)
+            self.assertEqual("<b>Subsampled</b>" in title, subsampled)
+
+    def test_gate_statuses_are_listed_by_their_badge_names(self):
+        title = next(
+            t for t in self._titles(base_metadata("ok")) if "warn floor" in t)
+        for status in ("ok", "low_coverage", "fail"):
+            self.assertIn(f"<b>{status}</b>", title)

@@ -614,4 +614,32 @@ does not cover this work; the unit tests and manual checks do.
 
 ## Outcomes
 
-_(fill in on completion)_
+**In progress.** Steps 1 to 3 of §9 are done (2026-12-31): macro, rich
+tooltips, modal shell and `doc-annotation-confidence`. Waiting for the
+user's review of the rendered reports before the other nine modals.
+
+- **Tooltip component:** Bootstrap's own. The 5.0.2 sanitiser already
+  allows every tag in §3.2, and tooltips draw above modals.
+- **HTML only for block-form badges.** The macro sets `data-bs-html` on
+  those alone, rather than `html` being on for every info badge (§3.2).
+  Plain-string badges stay plain text, so a `<` or a sample value in one
+  can never become markup.
+- **Added macro argument:** `about=` supplies the badge's `aria-label`.
+- **Estimated coverage tooltip** also covers "Mapped (median)", a bar
+  that task 83 added and §5.1 does not list.
+- **Low coverage rarely means a truncated gene.** `qcovhsp` is the share
+  of the annotated gene (not of the reference) in the single best
+  aligned stretch, so a frame-shifting indel splits the match and lowers
+  it on a full-length gene. Over 9 animal samples from earlier runs, 9 of
+  14 genes whose length is not a multiple of 3 scored below the
+  threshold, against 15 of 79 in-frame genes. The modal says this. The
+  labels in `bin/report/confidence.py` ("Truncated fragment") and the
+  Completeness icon tooltip still say otherwise; not changed, since §3.2
+  excludes those strings.
+- **Checked in headless Chrome 1920 px and 500 px wide**, on real
+  `animal_mt` and `plant_pt` output: opens by mouse, Enter and Space;
+  Escape closes it and focus returns with no tooltip left open; tooltips
+  stay in the window and above `#subsamplingModal`; no scrolling at
+  1080p; graph and map modals still open; a cloned DOM (as "Save as
+  read-only" makes) still works. Firefox not checked yet.
+- **Size:** about 6 kB more per report so far.

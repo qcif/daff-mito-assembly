@@ -382,6 +382,9 @@
           data-bs-target="#confidenceModal">
           Annotation statistics
         </button>
+        {{ info_badge(
+            "How each annotated gene is scored, and what the icons mean. Click for details.",
+            modal="doc-annotation-confidence", about="annotation statistics") }}
         {% endif %}
         {% if annotation_gff_src %}
         <a class="btn btn-primary" download="organelle_annotation.gff" href="{{ annotation_gff_src }}">

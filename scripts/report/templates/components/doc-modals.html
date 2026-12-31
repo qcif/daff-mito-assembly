@@ -1,0 +1,5 @@
+{# Every documentation modal, each under the same condition as the info
+   badge that opens it. #}
+{% if not terminal and assembly_view.cds_scores %}
+{% include "docs/annotation-confidence.html" %}
+{% endif %}
