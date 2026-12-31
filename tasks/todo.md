@@ -365,6 +365,15 @@ sections are unscheduled backlog.
   the MITOS2 image's BusyBox `find` does not support. The list never
   reaches `mitos.log` and the usage text fills `.command.err`.
 
+### From task 90
+
+- **A "How this report was produced" overview in `report.html`.** One
+  modal, opened from the report heading, with a figure of the whole
+  pipeline flow (reads → QC → recruitment → coverage gate → assembly →
+  annotation → barcodes). Task 90 documents each component separately
+  and left this out of scope (2026-12-31). Build it on task 90's modal
+  mechanism, and consider reusing it in `run-report.html`.
+
 ## From task 64 (§7 follow-up)
 
 - plant_mt: the panel is still the RefSeq 237 one carried over from
