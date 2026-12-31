@@ -1,5 +1,6 @@
 {% from "macros/sequence-display.html" import render_view_sequence_button, render_download_sequence_button %}
 {% from "macros/badge.html" import render_badge %}
+{% from "macros/info-badge.html" import info_badge %}
 {% from "macros/genetic-code.html" import render_genetic_code_badge %}
 
 {% if terminal %}
@@ -14,6 +15,7 @@
   <h3>
     Recovered barcodes
     ({{ barcodes_view.n_passed if barcodes_view.n_passed is not none else 0 }}/{{ barcodes_view.n_total }}{% if barcodes_view.n_partial %} + {{ barcodes_view.n_partial }} partial{% endif %})
+    {{ info_badge(modal="doc-barcodes", about="barcode recovery") }}
   </h3>
   {% if barcodes_fasta_src %}
   <p>

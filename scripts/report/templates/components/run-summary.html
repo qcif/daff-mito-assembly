@@ -1,4 +1,8 @@
-<h3>Status breakdown</h3>
+{% from "macros/info-badge.html" import info_badge %}
+<h3>
+  Status breakdown
+  {{ info_badge(modal="doc-status", about="the outcomes") }}
+</h3>
 
 <table class="table table-bordered my-3" id="status-breakdown">
   <tbody>

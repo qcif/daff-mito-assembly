@@ -88,6 +88,7 @@ def build_context(manifest: dict) -> dict:
     reference_bundle = manifest.get('reference_bundle') or {}
     return {
         'title': 'WF5 run summary',
+        'doc': {'status_labels': STATUS_LABELS},
         'subtitle_html': REPORT_SUBTITLE_HTML,
         'sample_count': manifest.get('sample_count') or 0,
         'status_breakdown': [

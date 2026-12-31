@@ -43,7 +43,10 @@
 {% else %}
 
 <section>
-  <h3>Recruitment &amp; coverage gate</h3>
+  <h3>
+    Recruitment &amp; coverage gate
+    {{ info_badge(modal="doc-coverage-gate", about="the coverage gate") }}
+  </h3>
   <div class="row">
     <div class="col-md-6">
 
@@ -88,7 +91,7 @@
         <tr id="coverage-basis">
           <td class="fw-bold text-nowrap">
             Estimate basis
-            {{ info_badge("What the coverage estimate counts, divided by the nominal organelle size. Counting only the bases that align to the reference panel stops a long nuclear read with a short organelle-like stretch from counting in full, but can read slightly low where the sample is divergent from every reference.") }}
+            {{ info_badge("Which bases were counted to estimate coverage.") }}
           </td>
           <td>{{ validation_view.coverage_basis_text }}</td>
         </tr>
@@ -279,22 +282,22 @@
 </section>
 
 <section>
-  <h3>Annotation cross-checks</h3>
+  {% set two_annotators = metadata.assembly_target == 'animal_mt' %}
+  <h3>
+    Annotation cross-checks
+    {% if two_annotators %}
+    {{ info_badge(modal="doc-annotation-crosscheck", about="the annotation cross-checks") }}
+    {% else %}
+    {{ info_badge("Cross-checks compare miniprot with MITOS2, which only covers animal mitochondria.") }}
+    {% endif %}
+  </h3>
   <p>
-    Annotation is performed by two independant tools.
+    {% if two_annotators %}
+    Protein-coding genes were annotated by two independent tools, miniprot and MITOS2.
+    {% else %}
+    Protein-coding genes were annotated by one tool (miniprot), so there is no second annotation to compare.
+    {% endif %}
   </p>
-  <ol>
-    <li>
-      <strong>Miniprot</strong> annotates CDS regions by alignment with a reference protein library.
-    </li>
-    <li>
-      {% if organelle_name.lower() == 'mitochondrion' %}
-      <strong>MITOS2</strong> is an off-the-shelf annotator for animal mitochondria that identifies tRNA and rRNA regions, in addition to CDS regions.
-      {% else %}
-      <strong>[ Currently no secondary annotator for plant samples ]</strong>
-      {% endif %}
-    </li>
-  </ol>
   <div class="row">
     <div class="col">
       {% set crosscheck = validation_view.cds_crosscheck %}
@@ -389,7 +392,10 @@
 {% else %}
 
 <section>
-  <h3>Homology</h3>
+  <h3>
+    Homology
+    {{ info_badge(modal="doc-homology", about="the homology check") }}
+  </h3>
   <table class="table table-striped table-sm my-3">
     <thead>
       <tr><th>Contig</th><th>Subject</th><th>Identity</th><th>Coverage</th><th>Accession</th></tr>
@@ -426,7 +432,7 @@
 <section id="read-depth">
   <h3>
     Read depth along the target
-    {{ info_badge("How many reads cover each position of the assembled target. Even depth supports the assembly. A stretch with almost no reads may be a wrong join; a stretch at about double depth may be a repeat the assembler collapsed, or reads from nuclear copies. For review only: depth never changes the result.") }}
+    {% if depth_view %}{{ info_badge(modal="doc-read-depth", about="read depth") }}{% endif %}
   </h3>
   {% if depth_view %}
   {% for t in depth_view.tracks %}

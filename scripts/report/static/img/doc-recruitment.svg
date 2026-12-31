@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 226" width="100%" role="img" font-family="Helvetica, Arial, sans-serif"><title>Reads are filtered, recruited, then assigned to the target or a sibling organelle</title><defs><marker id="doc-recruitment-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#6c757d"/></marker></defs>
+<path d="M100.0 6H660.0L638.0 44H122.0z" fill="#e9ecef" stroke="#6c757d"/>
+<text x="380" y="23" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Raw reads</text>
+<text x="380" y="38" font-size="12" fill="#6c757d" text-anchor="middle">everything submitted</text>
+<path d="M145.0 58H615.0L593.0 96H167.0z" fill="#dee2e6" stroke="#6c757d"/>
+<text x="380" y="75" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Clean reads</text>
+<text x="380" y="90" font-size="12" fill="#6c757d" text-anchor="middle">after quality filtering</text>
+<path d="M215.0 110H545.0L523.0 148H237.0z" fill="#cfe2ff" stroke="#6c757d"/>
+<text x="380" y="127" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Recruited reads</text>
+<text x="380" y="142" font-size="12" fill="#6c757d" text-anchor="middle">align to the organelle references</text>
+<path d="M330 150L250 176" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-recruitment-arrow)"/>
+<path d="M430 150L510 176" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-recruitment-arrow)"/>
+<rect x="110" y="180" width="260" height="42" rx="6" fill="#d1e7dd" stroke="#2ca02c"/>
+<text x="240" y="198" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Target organelle</text>
+<text x="240" y="214" font-size="12" fill="#212529" text-anchor="middle">counted in the coverage estimate</text>
+<rect x="390" y="180" width="260" height="42" rx="6" fill="#f8f9fa" stroke="#6c757d" stroke-dasharray="4 3"/>
+<text x="520" y="198" font-size="14" fill="#212529" text-anchor="middle" font-weight="bold">Sibling organelle (plants only)</text>
+<text x="520" y="214" font-size="12" fill="#212529" text-anchor="middle">left out of the estimate</text>
+</svg>

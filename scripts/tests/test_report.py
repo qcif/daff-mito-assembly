@@ -2616,7 +2616,7 @@ class TestReadDepth(unittest.TestCase):
         self.assertEqual(page.count('id="read-depth"'), 1)
         pane = page[page.index('id="tab-1"'):page.index('id="tab-2"')]
         self.assertLess(
-            pane.index("<h3>Homology</h3>"), pane.index('id="read-depth"'))
+            pane.index("Homology\n"), pane.index('id="read-depth"'))
         self.assertIn("charted in the Validation tab", page)
 
     def test_no_section_without_an_assembly(self):
@@ -3319,11 +3319,38 @@ class TestInfoBadgeMacro(unittest.TestCase):
         self.assertNotIn("text-primary", badge["classes"])
 
 
+DOC_DEPTH = {
+    "low_depth_threshold": 5,
+    "contigs": [{
+        "contig": "contig_1", "length": 100, "circular": True,
+        "window_size": 50, "depth": [40.0, 42.0], "median": 41.0,
+        "mean": 41.0, "p5": 30.0, "p95": 50.0,
+        "low_depth_fraction": 0.0, "zero_depth_runs": [],
+    }],
+}
+
+
 class TestDocModals(unittest.TestCase):
 
+    def _full_render(self, metadata):
+        """Render with a graph and a depth track, so that every badge
+        that can appear does."""
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "graph.svg"
+            svg.write_text('<svg><g data-node="edge_1"/></svg>')
+            depth = Path(tmp) / "depth.json"
+            depth.write_text(json.dumps(DOC_DEPTH))
+            return _render(metadata, graph_svg=svg, depth_json=depth)
+
+    def _doc_ids(self, html):
+        return {
+            e["attrs"]["id"] for e in _elements(html)
+            if "doc-modal" in e["classes"]}
+
     def _pages(self):
-        yield "animal_mt", _render(INT_ANIMAL_METADATA)
-        yield "plant_pt", _render(INT_PLANT_PT_METADATA)
+        yield "animal_mt", self._full_render(INT_ANIMAL_METADATA)
+        yield "plant_pt", self._full_render(INT_PLANT_PT_METADATA)
+        yield "no extras", _render(INT_ANIMAL_METADATA)
         for status in report_mod.STATUS_LABELS:
             metadata = base_metadata_with_scores()
             metadata["sample_status"] = status
@@ -3360,6 +3387,98 @@ class TestDocModals(unittest.TestCase):
     def test_annotation_confidence_absent_without_its_table(self):
         for metadata in (base_metadata("ok"), base_metadata("fail")):
             self.assertNotIn("doc-annotation-confidence", _render(metadata))
+
+    def test_modals_by_target(self):
+        shared = {
+            "doc-status", "doc-coverage-gate", "doc-homology",
+            "doc-read-depth", "doc-assembly-graph", "doc-annotation",
+            "doc-annotation-confidence", "doc-barcodes"}
+        self.assertEqual(
+            self._doc_ids(self._full_render(INT_ANIMAL_METADATA)),
+            shared | {"doc-annotation-crosscheck"})
+        self.assertEqual(
+            self._doc_ids(self._full_render(INT_PLANT_PT_METADATA)),
+            shared | {"doc-plastid-structure"})
+
+    def test_modals_on_terminal_reports(self):
+        gate = {
+            "doc-status", "doc-coverage-gate", "doc-annotation-crosscheck"}
+        for status, expected in (
+            ("fail", gate), ("no_assembly", gate),
+            ("invalid_input", {"doc-status"}),
+        ):
+            html = _render(base_metadata(status))
+            self.assertEqual(self._doc_ids(html), expected, msg=status)
+
+    def test_status_modal_marks_the_current_outcome(self):
+        for status, label in report_mod.STATUS_LABELS.items():
+            html = _render(base_metadata(status))
+            start = html.index('id="doc-status-table"')
+            table = html[start:html.index("</table>", start)]
+            rows = table.split("<tr")[1:]
+            self.assertEqual(len(rows), len(report_mod.STATUS_LABELS))
+            current = [row for row in rows if "This sample" in row]
+            self.assertEqual(len(current), 1, msg=status)
+            self.assertIn(label, current[0])
+            for row in rows:
+                self.assertNotIn("<td></td>", row)
+
+    def test_plastid_graph_guide_moved_into_the_graph_modal(self):
+        html = self._full_render(INT_PLANT_PT_METADATA)
+        self.assertNotIn("plastidGraphGuideModal", html)
+        start = html.index('id="doc-assembly-graph"')
+        self.assertIn(
+            "The same genome as a ring",
+            html[start:html.index('id="doc-plastid-structure"')])
+        self.assertNotIn(
+            "The same genome as a ring",
+            self._full_render(INT_ANIMAL_METADATA))
+
+    def test_homology_threshold_follows_the_constant(self):
+        with mock.patch.object(
+                report_mod, "SPECIES_IDENTITY_THRESHOLD", 93.5):
+            html = _render(base_metadata("ok"))
+        self.assertIn("93.5%", html[html.index('id="doc-homology"'):])
+
+    def _coverage_zones(self, cov, **floors):
+        metadata = base_metadata("ok")
+        metadata["coverage"]["gate"].update(
+            estimated_cov=cov, **{
+                "hard_min_required": 4, "warn_threshold": 31,
+                "max_allowed": 77, **floors})
+        html = _render(metadata)
+        if 'id="doc-coverage-zones"' not in html:
+            return None
+        zones = html[html.index('id="doc-coverage-zones"'):].split(
+            '<div class="col ')[1:5]
+        return zones
+
+    def test_coverage_zones_use_the_samples_floors(self):
+        for cov, name in (
+            (3.9, "Fail"), (4, "Low coverage"), (31, "OK"), (77, "OK"),
+            (77.1, "OK, subsampled"),
+        ):
+            zones = self._coverage_zones(cov)
+            for text, zone in zip(
+                ("below 4×", "4× to 31×", "31× to 77×", "above 77×"), zones,
+            ):
+                self.assertIn(text, zone)
+            current = [z for z in zones if "This sample" in z]
+            self.assertEqual(len(current), 1, msg=cov)
+            self.assertIn(f"<b>{name}</b>", current[0])
+
+    def test_coverage_zones_without_floors_or_estimate(self):
+        self.assertIsNone(self._coverage_zones(40, warn_threshold=None))
+        for zone in self._coverage_zones(None):
+            self.assertNotIn("This sample", zone)
+
+    def test_only_animal_mt_claims_a_second_annotator(self):
+        for target, expected in (
+            ("animal_mt", True), ("plant_mt", False), ("plant_pt", False),
+        ):
+            html = _render(base_metadata("ok", assembly_target=target))
+            self.assertEqual(
+                "two independent tools" in html, expected, msg=target)
 
     def _confidence_grid(self):
         html = _render(base_metadata_with_scores())

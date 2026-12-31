@@ -412,6 +412,8 @@ def doc_context() -> dict:
     """Constants the documentation modals quote, so that no number or
     label is typed into a template."""
     return {
+        'status_labels': STATUS_LABELS,
+        'species_identity_threshold': SPECIES_IDENTITY_THRESHOLD,
         'pident_threshold': confidence.PIDENT_THRESHOLD,
         'qcovhsp_threshold': confidence.QCOVHSP_THRESHOLD,
         'confidence': {

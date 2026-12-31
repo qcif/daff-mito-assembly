@@ -1,0 +1,29 @@
+{% from "macros/doc-modal.html" import doc_modal %}
+{% call doc_modal("doc-plastid-structure", "Plastid quadripartite structure") %}
+<h6>What was done</h6>
+<p>
+  A chloroplast genome is a circle of four regions: a large (<b>LSC</b>) and a
+  small (<b>SSC</b>) single-copy region, separated by two copies of an
+  inverted repeat (<b>IR</b>). The copies are identical, so the assembler
+  usually merges them into one piece. The workflow recognises the three
+  pieces by length and depth, and rebuilds the full circle.
+</p>
+{{ static.img['doc-plastid-structure.svg'] | safe }}
+
+<h6 class="mt-3">What the values mean</h6>
+<p>
+  <b>Edge count</b> is the number of pieces in the assembly graph, and the
+  <b>LSC</b>, <b>IR</b> and <b>SSC edge</b> rows name the piece used for each
+  region. Plants carry both forms shown above. The one reported has the start
+  and direction used in published genomes, set from known genes.
+</p>
+
+<h6>What good and bad look like</h6>
+<p class="mb-0">
+  Three edges is the usual, good result. One edge is a circle that needed no
+  rebuilding. With any other number, the assembly is reported as it came.
+  <b>Substituted</b> means the rebuilt circle is the reported assembly.
+  <b>No taxonomic support</b> means the shape looked right, but the sequence
+  did not match known chloroplasts, so it was not used.
+</p>
+{% endcall %}

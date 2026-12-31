@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 164" width="100%" role="img" font-family="Helvetica, Arial, sans-serif"><title>A read depth trace with an even stretch, a dip and a doubled stretch</title><defs><marker id="doc-read-depth-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#6c757d"/></marker></defs>
+<path d="M50 10V140H750" fill="none" stroke="#6c757d" stroke-width="1.5"/>
+<text transform="rotate(-90 18 78)" x="18" y="78" font-size="13" fill="#6c757d" text-anchor="middle">Depth</text>
+<text x="400" y="158" font-size="13" fill="#6c757d" text-anchor="middle">Position along the genome</text>
+<path d="M50 82L75 78 100 84 125 79 150 83 175 78 200 82 225 80 250 84 275 81 296 84 308 134 328 137 340 84 365 80 390 83 415 79 440 82 462 80 474 32 500 29 525 34 550 30 574 33 586 81 610 79 635 83 660 80 685 82 710 78 735 82" fill="none" stroke="#1f77b4" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="165" y="44" font-size="13" fill="#198754" text-anchor="middle" font-weight="bold">Even:</text>
+<text x="165" y="60" font-size="13" fill="#198754" text-anchor="middle">supports the assembly</text>
+<text x="318" y="40" font-size="13" fill="#dc3545" text-anchor="middle" font-weight="bold">Dip to near zero:</text>
+<text x="318" y="56" font-size="13" fill="#dc3545" text-anchor="middle">possible wrong join</text>
+<path d="M318 62V126" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-read-depth-arrow)"/>
+<text x="592" y="32" font-size="13" fill="#b45f06" text-anchor="start" font-weight="bold">About double:</text>
+<text x="592" y="48" font-size="13" fill="#b45f06" text-anchor="start">possible collapsed repeat</text>
+</svg>

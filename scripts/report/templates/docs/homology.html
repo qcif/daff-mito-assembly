@@ -1,0 +1,37 @@
+{% from "macros/doc-modal.html" import doc_modal %}
+{% set database = {
+    'animal_mt': 'animal mitochondrial',
+    'plant_pt': 'chloroplast',
+    'plant_mt': 'plant mitochondrial',
+}.get(metadata.assembly_target, 'organelle') %}
+{% call doc_modal("doc-homology", "The homology check") %}
+<h6>What was done</h6>
+<p>
+  Each assembled target contig was compared (with BLAST) against the
+  {{ database }} genomes in NCBI RefSeq. The table shows the best match for
+  each contig.
+</p>
+
+<h6>What the values mean</h6>
+<ul>
+  <li><b>Identity</b>: how similar the contig is to that genome, over the best-matching stretch.</li>
+  <li><b>Coverage</b>: how much of the contig matches that genome at all.</li>
+  <li>
+    <b>below species threshold</b>: identity is under
+    {{ '{:g}'.format(doc.species_identity_threshold) }}%, so the sample's species is
+    probably not in the database.
+  </li>
+</ul>
+
+<h6>What good and bad look like</h6>
+<p>
+  High coverage by a plausible relative confirms that the right kind of
+  organelle was assembled. Low identity is a flag, not a fault: it is expected
+  for species without a reference genome. Very low coverage, or a match to an
+  unrelated group, suggests contamination or a wrong assembly.
+</p>
+<p class="mb-0">
+  This is <b>not an identification</b>. The best match is only the closest
+  genome in the database. Species are assigned later, by Taxodactyl.
+</p>
+{% endcall %}

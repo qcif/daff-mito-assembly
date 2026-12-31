@@ -1,0 +1,14 @@
+{% macro colour_swatch(color) -%}
+<span style="display:inline-block;width:0.9em;height:0.9em;border-radius:2px;background-color:{{ color }};margin-right:0.35em;border:1px solid #0003;"></span>
+{%- endmacro %}
+
+{% macro render_graph_colour_key(entries) %}
+<div class="small d-flex flex-wrap gap-3 mb-3">
+  {% for b in entries %}
+  <span class="d-inline-flex align-items-center">
+    {{ colour_swatch(b.color) }}
+    {{ b.name }}
+  </span>
+  {% endfor %}
+</div>
+{% endmacro %}
