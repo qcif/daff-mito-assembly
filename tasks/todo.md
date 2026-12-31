@@ -304,6 +304,20 @@ sections are unscheduled backlog.
   request (a layout seed flag) if full reproducibility of this
   diagnostic ever becomes load-bearing rather than illustrative.
 
+## Report
+
+- (task 83, 2026-12-31) **Wall time mixes time zones.** The report takes
+  the start from `workflow.start` (launcher time) and the end from the
+  clock inside the `COLLATE` container (UTC). East of UTC the end falls
+  before the start and wall time shows 00:00:00. Pass both with an offset.
+- (task 83, 2026-12-31) **Depth chart scale on `plant_mt`.** Peaks of
+  chloroplast reads (100-360x) flatten the 5x baseline. Consider cutting
+  the axis and labelling the peaks.
+- (task 83, 2026-12-31) A depth ring on the organelle map, if wanted.
+- (task 83, 2026-12-31) **`plant_mt` reports name MITOS2.** "Annotation
+  cross-checks" lists it for every mitochondrion, but it only runs on
+  `animal_mt`. The same text misspells "independent".
+
 ## Test + CI backlog
 
 - Refactor integration tests and assertions.sh into an nf-test suite

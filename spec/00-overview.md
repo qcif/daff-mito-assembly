@@ -84,11 +84,12 @@ outdir/
 │   ├── report.html
 │   └── diagnostics/      # validation.tsv, secondaries.tsv, bin_metadata.json,
 │                         # annotation_summary.json, assembly graph SVG,
-│                         # organelle map SVG,
+│                         # organelle map SVG, depth.json (read depth
+│                         # along the target),
 │                         # plastid_isoforms/ — present whenever any
 │                         # upstream stage produced them, independent of
 │                         # whether the sample got a full or minimal bundle
-│                         # (task 42 §4). The graph or map may be absent
+│                         # (task 42 §4). The graph, map or depth may be absent
 │                         # on a full bundle if its stage failed; the
 │                         # reason is in metadata.json's `diagnostics`
 ├── INT-2026-0008/

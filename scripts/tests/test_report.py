@@ -2562,6 +2562,164 @@ class TestValidationCharts(unittest.TestCase):
         self.assertIn("renderLabelledBarChart", html)
 
 
+class TestReadDepth(unittest.TestCase):
+
+    CONTIG = {
+        "contig": "contig_1", "length": 100, "circular": False,
+        "median": 40, "mean": 38.2, "p5": 3, "p95": 52,
+        "low_depth_fraction": 0.12, "zero_depth_runs": [[1, 4], [90, 90]],
+    }
+
+    def _metadata(self, contig=None, **overrides):
+        metadata = base_metadata("ok", **overrides)
+        metadata["assembly"]["contigs"] = [
+            {"contig": "contig_1", "length": 100, "coverage": 45.0,
+             "circular": False}]
+        metadata["assembly"]["bin_metadata"] = {
+            "contigs_selected": ["contig_1"],
+            "contigs": [{"contig_id": "contig_1",
+                         "classification": "target_candidate"}]}
+        metadata["assembly"]["depth"] = {
+            "per_contig": [contig or self.CONTIG], "sample_median": 40}
+        return metadata
+
+    def _render(self, metadata, fraction=1.0, contig=None, text=None):
+        track = {
+            **(contig or self.CONTIG), "window_size": 50,
+            "windows": [36.4, 40.0]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "depth.json"
+            path.write_text(text if text is not None else json.dumps({
+                "contigs": [track], "subsample_fraction": fraction,
+                "low_depth_threshold": 10, "filters": {}}))
+            view = report_mod.depth_view(metadata, path)
+            return view, _render(metadata, depth_json=path)
+
+    def test_chart_and_summary_line(self):
+        view, page = self._render(self._metadata())
+        self.assertEqual(view["tracks"][0]["bands"], [])
+        self.assertIsNone(view["subsampled_pct"])
+        self.assertIn("renderDepthChart('depth-chart-1'", page)
+        for text in ("Median: 40×", "90% range: 3–52×",
+                     "&lt;10×: 12.0%", "Zero coverage: 5 bp"):
+            self.assertIn(f"{text}</span>", page)
+        self.assertIn("form 2 stretches", page)
+        self.assertNotIn("subsampled to", page)
+        self.assertNotIn("inverted-repeat copies", page)
+
+    def test_section_is_last_in_the_validation_tab(self):
+        _, page = self._render(self._metadata())
+        self.assertEqual(page.count('id="read-depth"'), 1)
+        pane = page[page.index('id="tab-1"'):page.index('id="tab-2"')]
+        self.assertLess(
+            pane.index("<h3>Homology</h3>"), pane.index('id="read-depth"'))
+        self.assertIn("charted in the Validation tab", page)
+
+    def test_no_section_without_an_assembly(self):
+        for status in ("fail", "no_assembly", "invalid_input"):
+            with self.subTest(status=status):
+                self.assertNotIn(
+                    'id="read-depth"', _render(base_metadata(status)))
+
+    def test_subsampled_fraction_is_stated(self):
+        _, page = self._render(self._metadata(), fraction=0.507)
+        self.assertIn("subsampled to 50.7%", page)
+
+    def _badge_classes(self, gate=None, **values):
+        contig = {
+            "median": 40, "p5": 30, "p95": 50, "low_depth_fraction": 0,
+            "zero_depth_runs": [], **values}
+        gate = {"hard_min_required": 10, "warn_threshold": 30} \
+            if gate is None else gate
+        return [
+            b["class"] for b in report_mod._depth_badges(contig, 10, gate)]
+
+    def test_badge_colours(self):
+        good = ["success"] * 4
+        self.assertEqual(self._badge_classes(), good)
+        for index, severity, values in (
+            (0, "warning", {"median": 29, "p5": 20}),
+            (0, "danger", {"median": 9, "p5": 7, "p95": 12}),
+            (1, "warning", {"p5": 19}),
+            (1, "warning", {"p95": 81}),
+            (1, "danger", {"p5": 9}),
+            (1, "danger", {"p5": 0}),
+            (2, "warning", {"low_depth_fraction": 0.02}),
+            (2, "danger", {"low_depth_fraction": 0.2}),
+            (3, "warning", {"zero_depth_runs": [[1, 1]]}),
+            (3, "warning", {"zero_depth_runs": [[1, 100]]}),
+            (3, "danger", {"zero_depth_runs": [[1, 50], [60, 110]]}),
+        ):
+            with self.subTest(values=values):
+                expected = list(good)
+                expected[index] = severity
+                self.assertEqual(self._badge_classes(**values), expected)
+
+    def test_median_badge_is_neutral_without_gate_floors(self):
+        self.assertEqual(self._badge_classes(gate={})[0], "secondary")
+
+    def test_nothing_mapped(self):
+        self.assertEqual(self._badge_classes(
+            median=0, p5=0, p95=0, low_depth_fraction=1,
+            zero_depth_runs=[[1, 200]]), ["danger"] * 4)
+
+    def test_plastome_bands_match_the_map(self):
+        metadata = self._metadata(
+            organelle="pt", assembly_target="plant_pt")
+        metadata["assembly"]["bin_metadata"]["plastid_canonicalisation"] = {
+            "substitution_applied": True,
+            "lsc_len": 50, "ir_len": 20, "ssc_len": 10}
+        view, page = self._render(metadata)
+        self.assertEqual(
+            [(b["name"], b["start"], b["end"])
+             for b in view["tracks"][0]["bands"]],
+            [("LSC", 1, 50), ("IRb", 51, 70), ("SSC", 71, 80),
+             ("IRa", 81, 100)])
+        self.assertIn("inverted-repeat copies", page)
+
+    def test_plant_mt_caption_explains_repeats(self):
+        _, page = self._render(self._metadata(assembly_target="plant_mt"))
+        self.assertIn("Large repeats are normal", page)
+        self.assertIn("chloroplast-derived", page)
+
+    def test_nothing_to_draw(self):
+        metadata = base_metadata("ok")
+        self.assertIsNone(report_mod.depth_view(metadata, None))
+        for text in ("{not json", '{"contigs": []}'):
+            view, page = self._render(metadata, text=text)
+            self.assertIsNone(view)
+            self.assertIn("Read depth not available", page)
+            self.assertNotIn("renderDepthChart('depth-chart", page)
+
+    def test_mapped_median_beside_flye_figures(self):
+        metadata = self._metadata()
+        chart = report_mod.assembly_view(metadata)["coverage_chart"]
+        self.assertEqual(
+            chart["mapped"], [{"label": "contig_1", "median": 40}])
+        self.assertEqual(len(chart["bars"]), 1)
+        coverage = report_mod.validation_view(metadata)["charts"]["coverage"]
+        self.assertEqual(
+            coverage["labels"],
+            ["Recruited", "Assembled", "Mapped (median)"])
+        self.assertEqual(coverage["values"], [42.0, 45.0, 40])
+
+    def test_mapped_median_counts_towards_the_log_axis(self):
+        metadata = self._metadata({**self.CONTIG, "median": 1})
+        self.assertTrue(report_mod.assembly_view(
+            metadata)["coverage_chart"]["log_scale"])
+
+    def test_older_metadata_without_depth(self):
+        metadata = self._metadata()
+        del metadata["assembly"]["depth"]
+        self.assertEqual(
+            report_mod.assembly_view(metadata)["coverage_chart"]["mapped"],
+            [])
+        self.assertNotIn(
+            "Mapped (median)", report_mod.validation_view(
+                metadata)["charts"]["coverage"]["labels"])
+        self.assertIn("Read depth not available", _render(metadata))
+
+
 class TestAssemblyFasta(unittest.TestCase):
 
     def test_assembly_fasta_src_set_for_real_file(self):
@@ -2683,6 +2841,12 @@ class TestDiagnosticNotices(unittest.TestCase):
     IDS = {
         "graph_svg": 'id="graph-unavailable"',
         "organelle_map_svg": 'id="map-unavailable"',
+        "depth_track": 'id="depth-unavailable"',
+    }
+    TABS = {
+        "graph_svg": "Assembly",
+        "organelle_map_svg": "Assembly",
+        "depth_track": "Validation",
     }
 
     def _metadata(self, reasons, status="ok"):
@@ -2699,7 +2863,7 @@ class TestDiagnosticNotices(unittest.TestCase):
                 for other, other_id in self.IDS.items():
                     self.assertEqual(other_id in page, other == name)
                 self.assertIn(
-                    {"severity": "info", "tab": "Assembly",
+                    {"severity": "info", "tab": self.TABS[name],
                      "text": self.REASON},
                     report_mod.build_warnings(metadata))
                 self.assertEqual(

@@ -1,6 +1,6 @@
 <!-- Validation tab (spec §6a.2, task 46 §4/§8/§9/§10, task 54 §4) —
-     "should I trust it." Recruitment + coverage gate, homology, and
-     annotation cross-checks, in that order. Alerts render above the
+     "should I trust it." Recruitment + coverage gate, annotation
+     cross-checks, homology and read depth, in that order. Alerts render above the
      merged table they caveat, not interleaved between tables (task 46
      §8). When a sample soft-failed, this tab is the terminal content. -->
 {% from "macros/badge.html" import render_badge %}
@@ -216,7 +216,7 @@
         <div class="col-md-6 text-center">
           <h5 class="text-center">
             Estimated {{ organelle_name | lower }} coverage
-            {{ info_badge("Recruited: coverage estimated from the recruited reads, counted as the 'Estimate basis' row states, divided by the nominal organelle size — the figure the coverage gate evaluates. Subsampled (shown only when subsampling ran): the same estimate after random subsampling down to the max ceiling. Assembled: the assembler's (Flye) own mean depth on each selected target contig. Dashed lines mark the fail/warn/max coverage floors.") }}
+            {{ info_badge("Recruited: coverage estimated from the recruited reads, counted as the 'Estimate basis' row states, divided by the nominal organelle size — the figure the coverage gate evaluates. Subsampled (shown only when subsampling ran): the same estimate after random subsampling down to the max ceiling. Assembled: the assembler's (Flye) own mean depth on each selected target contig. Mapped (median): the reads that were assembled, mapped back onto the final target sequence by this workflow, median over every position. Dashed lines mark the fail/warn/max coverage floors.") }}
           </h5>
           <div id="coverage-chart" style="height: 220px;"></div>
         </div>
@@ -355,15 +355,17 @@
   </div>
 </section>
 
+{% if terminal %}
 <section>
-  {% if terminal %}
   <div class="alert alert-secondary">
     This tab is the terminal content for this sample: no assembly was
     attempted. The Assembly and Barcodes tabs report that rather than
     showing empty tables.
   </div>
-  {% else %}
+</section>
+{% else %}
 
+<section>
   <h3>Homology</h3>
   <table class="table table-striped table-sm my-3">
     <thead>
@@ -395,6 +397,51 @@
     taxon. It does not assign one; taxonomic assignment is Taxodactyl's
     job.
   </p>
+  {% endif %}
+</section>
+
+<section id="read-depth">
+  <h3>
+    Read depth along the target
+    {{ info_badge("How many reads cover each position of the assembled target. Even depth supports the assembly. A stretch with almost no reads may be a wrong join; a stretch at about double depth may be a repeat the assembler collapsed, or reads from nuclear copies. For review only: depth never changes the result.") }}
+  </h3>
+  {% if depth_view %}
+  {% for t in depth_view.tracks %}
+  <div class="my-3">
+    <h4 class="h6"><code>{{ t.contig }}</code> ({{ '{:,}'.format(t.length) }} bp, {{ 'circular' if t.circular else 'linear' }})</h4>
+    <div class="d-flex flex-wrap gap-3 mb-1 depth-badges">
+      {% for b in t.badges %}
+      <span class="text-nowrap">{{ render_badge(b.text | e, b.class) }} {{ info_badge(b.info) }}</span>
+      {% endfor %}
+    </div>
+    <div id="depth-chart-{{ loop.index }}" style="width: 100%;"></div>
+    <script>renderDepthChart('depth-chart-{{ loop.index }}', {{ t | tojson }});</script>
+  </div>
+  {% endfor %}
+  <p class="small text-muted" id="depth-caption">
+    The reads that were assembled, mapped back onto the final sequence. Each
+    point is a mean over up to {{ '{:,}'.format(depth_view.tracks | map(attribute='window_size') | max) }} bp.
+    {% if depth_view.subsampled_pct %}
+    The reads were subsampled to {{ depth_view.subsampled_pct }}% before
+    assembly, so depth across all recruited reads would be proportionally higher.
+    {% endif %}
+    The dashed line marks low depth and red shading marks positions with no
+    reads. On a linear contig, depth normally falls towards both ends.
+    {% if metadata.organelle == 'pt' %}
+    The two inverted-repeat copies (IRa, IRb) are identical, so each read from
+    the repeat is placed on one copy only and the copies share those reads.
+    Uneven depth between them is expected.
+    {% elif metadata.assembly_target == 'plant_mt' %}
+    Large repeats are normal in plant mitochondria. Copies of a repeat share
+    its reads, because each read is placed on one copy only. Narrow, tall
+    peaks are usually chloroplast reads aligning to chloroplast-derived
+    stretches of the mitochondrial genome.
+    {% endif %}
+  </p>
+  {% elif diagnostic_notices.depth_track %}
+  <p class="alert alert-info small text-break" id="depth-unavailable">{{ diagnostic_notices.depth_track }}</p>
+  {% else %}
+  <p class="text-muted">Read depth not available for this sample.</p>
   {% endif %}
 </section>
 

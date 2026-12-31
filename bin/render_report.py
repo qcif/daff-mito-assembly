@@ -27,6 +27,7 @@ def main() -> int:
     p.add_argument("--nanoplot-clean", type=Path, default=None)
     p.add_argument("--organelle-map-svg", type=Path, default=None)
     p.add_argument("--graph-svg", type=Path, default=None)
+    p.add_argument("--depth-json", type=Path, default=None)
     p.add_argument("--annotation-gff", type=Path, default=None)
     p.add_argument("--assembly-fasta", type=Path, default=None)
     args = p.parse_args()
@@ -47,6 +48,7 @@ def main() -> int:
         nanoplot_clean_dir=args.nanoplot_clean,
         organelle_map_svg=args.organelle_map_svg,
         graph_svg=args.graph_svg,
+        depth_json=args.depth_json,
         annotation_gff=args.annotation_gff,
         assembly_fasta=args.assembly_fasta,
     )
