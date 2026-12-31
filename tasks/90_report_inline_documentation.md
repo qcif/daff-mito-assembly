@@ -168,14 +168,10 @@ entry point for both features. Intended use:
 
 ### 3.3 Documentation modals
 
-- **Badge style.** A modal badge keeps the "ⓘ" icon and is coloured with
-  Bootstrap's info blue: `bg-info` as a small filled pill, or `text-info`
-  if a filled background does not suit the bare glyph. Use the theme
-  class or `var(--bs-info)`, never a hex value. Cursor is `pointer`.
-  Tooltip-only badges keep today's grey and `help` cursor. The two must
-  be distinguishable without relying on colour alone (the filled pill,
-  or an underline/outline, does this). Give the button a visible focus
-  ring.
+- **Badge style.** A modal badge keeps the "ⓘ" character, coloured with
+  Bootstrap's `text-info` and no background or outline. Cursor is
+  `pointer`. Tooltip-only badges keep today's grey and `help` cursor.
+  Give the button a visible focus ring.
 - **Shared shell.** One macro, e.g. `doc_modal(id, title)` taking its
   body as a block, renders the standard Bootstrap modal: title, close
   button, `modal-dialog-scrollable`, `modal-lg`, `aria-labelledby`.
@@ -625,9 +621,9 @@ user's review of the rendered reports before the other nine modals.
   those alone, rather than `html` being on for every info badge (§3.2).
   Plain-string badges stay plain text, so a `<` or a sample value in one
   can never become markup.
-- **Modal badge icon is an inline SVG**, coloured with `var(--bs-info)`,
-  not the "ⓘ" character: the character's size and centring depend on the
-  browser's font, so it never lined up with a blue background.
+- **Modal badge style:** the same "ⓘ" as the other badges in Bootstrap's
+  `text-info`, with no background (user decision at the checkpoint
+  review).
 - **Added macro argument:** `about=` supplies the badge's `aria-label`.
 - **Estimated coverage tooltip** also covers "Mapped (median)", a bar
   that task 83 added and §5.1 does not list.
