@@ -195,7 +195,7 @@ exactly 5 mismatches to `trnHf_05`.
 **Open question 2: other loci.** Added in this task at the user's request
 (2026-12-31), overriding §7: the `trnL-UAA` intron for `plant_pt`, and
 partial 12S and 16S for `animal_mt`. Limits were set the same way, against
-15,603 metazoan mitogenomes for 12S and 16S. Results are in spec §2.3.
+15,603 metazoan mitogenomes for 12S and 16S. Results are in spec §2.4.
 An optional panel key, `annotated_as`, links a locus to its annotated gene
 (`16S` to `rrnL`) so the map can label it.
 
@@ -259,7 +259,7 @@ worse primer is used, and `weaker_products_ignored` records how many others
 were passed over. Equally close products that differ are still
 `multiple_products`. This made room for looser limits: `psbA` 5 to 6,
 `trnL` 4 to 5, 16S 5 to 6; 12S stays at 6. Recovery and chance rates on all
-RefSeq genomes are in spec §2.3.
+RefSeq genomes are in spec §2.4.
 
 **Why genomes are missed.** `psbA`: the region is usually absent. In the 956
 genomes missed at 5 mismatches, 78 % have both genes but not as neighbours,
@@ -277,7 +277,7 @@ miss about 91 % of nematodes, so both loci gained the two Chan et al. 2020
 pairs as fallbacks. Nematode recovery rises from 18 to 201 (12S) and 20 to
 208 (16S) of 212 genomes. The shipped code was run on every nematode, every
 other rescued genome and 165 ordinary genomes; the ordinary ones were
-unchanged. Figures and the four doubtful 12S products are in spec §2.3.
+unchanged. Figures and the four doubtful 12S products are in spec §2.4.
 A mollusc-only pair was not added: 16S misses 4 of 812 molluscs.
 
 Integration on the final code (resumed from the full run on the code merged

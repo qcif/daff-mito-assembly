@@ -710,11 +710,11 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
 done
 
 
-# Both report pictures must exist for every assembling fixture: a
-# renderer failure no longer fails the sample, so it is caught here.
+# Every diagnostic must exist for every assembling fixture: a failure
+# in one no longer fails the sample, so it is caught here.
 for sample in "${ASSEMBLING_SAMPLES[@]}"; do
     metadata="$OUTDIR/$sample/metadata.json"
-    for diagnostic in graph_svg organelle_map_svg; do
+    for diagnostic in graph_svg organelle_map_svg depth_track; do
         if jq -e ".diagnostics.${diagnostic}.present == true" \
             "$metadata" > /dev/null; then
             echo "OK:   $sample $diagnostic present"
@@ -725,6 +725,54 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
         fi
     done
 done
+
+# Read depth (TARGET_DEPTH). The mapped median must agree with Flye's
+# length-weighted mean over the selected contigs to within a broad ratio;
+# a ratio survives run-to-run assembly variation. INT-ANIMAL-01 is
+# circular, so its ends must not dip: that checks the circular fold.
+DEPTH_RATIO_MIN=0.5
+DEPTH_RATIO_MAX=2
+DEPTH_END_BP=500
+DEPTH_END_MIN_FRACTION=0.5
+for sample in "${SAMPLES[@]}"; do
+    metadata="$OUTDIR/$sample/metadata.json"
+    depth_json="$OUTDIR/$sample/diagnostics/depth.json"
+    if [[ ! -s "$depth_json" ]]; then
+        echo "FAIL: $sample diagnostics/depth.json missing or empty"
+        FAILED=1
+        continue
+    fi
+    summary=$(jq -r \
+        --argjson lo "$DEPTH_RATIO_MIN" --argjson hi "$DEPTH_RATIO_MAX" '
+        .assembly as $a
+        | ($a.bin_metadata.contigs_selected // []) as $sel
+        | [$a.contigs[] | select(.contig as $c | $sel | index($c))] as $t
+        | (($t | map(.length * .coverage) | add)
+           / ($t | map(.length) | add)) as $flye
+        | ($a.depth.sample_median / $flye) as $r
+        | "\(if $r >= $lo and $r <= $hi then "OK" else "FAIL" end)"
+          + " mapped median \($a.depth.sample_median)x, Flye \($flye)x,"
+          + " gate_estimate_ratio \($a.depth.gate_estimate_ratio)"
+        ' "$metadata" 2>&1) || summary="FAIL $summary"
+    echo "${summary%% *}: $sample ${summary#* }"
+    [[ "$summary" == OK* ]] || FAILED=1
+done
+
+depth_json="$OUTDIR/INT-ANIMAL-01/diagnostics/depth.json"
+if ! jq -e --argjson bp "$DEPTH_END_BP" \
+    --argjson min "$DEPTH_END_MIN_FRACTION" '
+    def mean: add / length;
+    .contigs[0]
+    | ([1, ($bp / .window_size | floor)] | max) as $n
+    | .circular
+      and (.windows[:$n] | mean) >= $min * .median
+      and (.windows[-$n:] | mean) >= $min * .median
+    ' "$depth_json" > /dev/null; then
+    echo "FAIL: INT-ANIMAL-01 depth dips at the ends of a circular contig"
+    FAILED=1
+else
+    echo "OK:   INT-ANIMAL-01 depth holds across the circular origin"
+fi
 
 # BANDAGE_NG is real (task 17), and the graph ships as a node-labelled,
 # hover-interactive SVG rather than a flat PNG (task 47). Checked via
@@ -1888,7 +1936,8 @@ fi
 # Every script log of a completed sample is published, has content and
 # reports no error.
 SCRIPT_LOGS=(PARSE_SAMPLESHEET RECRUIT COVERAGE_GATE BIN_TARGET ROTATE_TARGET
-    EXTRACT_BARCODES ANNOTATE TRANSLATE_ANNOTATION_CDS JOIN_ANNOTATION_SCORES
+    TARGET_DEPTH EXTRACT_BARCODES ANNOTATE TRANSLATE_ANNOTATION_CDS
+    JOIN_ANNOTATION_SCORES
     ALLOCATE_GRAPH_SENTINELS ANNOTATE_GRAPH_SVG ORGANELLE_MAP COLLATE)
 script_logs=("$OUTDIR/logs/VALIDATE_SAMPLESHEET.log" "$OUTDIR/logs/RUN_REPORT.log")
 for sample in "${ASSEMBLING_SAMPLES[@]}"; do

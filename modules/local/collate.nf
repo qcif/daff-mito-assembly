@@ -54,7 +54,8 @@ process COLLATE {
           path(assembly_info),
           path(genetic_code_json),
           path(rotation_json),
-          path(plastid_isoforms)
+          path(plastid_isoforms),
+          path(depth_json)
     path gene_sets
     path locus_panel
     path sample_metadata_schema
@@ -140,13 +141,14 @@ PARAMS_EOF
         ${optArg('organelle-map-svg', organelle_map_svg)} \\
         ${optArg('graph-svg', graph_svg)} \\
         ${optArg('plastid-isoforms', plastid_isoforms)} \\
+        ${optArg('depth-json', depth_json)} \\
         ${optArg('refs-manifest', refs_manifest)}
     """
 
     stub:
     // Minimal metadata.json recording only what the stub-run wiring checks
     // need: the sample id, the gate branch, whether NanoPlot's reports
-    // and the two diagnostic pictures arrived and whether DEDUPLICATE
+    // and the three diagnostics arrived and whether DEDUPLICATE
     // ran. The deliverables are created whenever a target was assembled.
     def qcReason = (nanoplot_raw && nanoplot_clean)
         ? 'null'
@@ -158,7 +160,8 @@ PARAMS_EOF
         "{\"present\": ${file ? 'true' : 'false'}, \"unavailable_reason\": ${reason}}"
     }
     def diagnosticsJson = "{\"graph_svg\": ${diagnostic('assembly graph', graph_svg)}, " +
-        "\"organelle_map_svg\": ${diagnostic('organelle map', organelle_map_svg)}}"
+        "\"organelle_map_svg\": ${diagnostic('organelle map', organelle_map_svg)}, " +
+        "\"depth_track\": ${diagnostic('read-depth track', depth_json)}}"
     """
     mkdir -p logs
     touch logs/COLLATE.log

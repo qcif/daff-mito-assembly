@@ -26,6 +26,7 @@ include { ANNOTATION_SCORING       } from './subworkflows/local/annotation_scori
 include { MINIPROT_CDS             } from './modules/local/miniprot_cds'
 include { ROTATE_ANCHORS            } from './modules/local/rotate_anchors'
 include { ROTATE_TARGET             } from './modules/local/rotate_target'
+include { TARGET_DEPTH              } from './modules/local/target_depth'
 include { SELECT_GENETIC_CODE      } from './modules/local/select_genetic_code'
 include { EXTRACT_BARCODES         } from './modules/local/extract_barcodes'
 include { ORGANELLE_MAP            } from './modules/local/organelle_map'
@@ -376,6 +377,18 @@ workflow {
                   params.tandem_collapse[meta.assembly_target] ]
             })
 
+    // Stage 9b: read depth along the final target, from the reads that
+    // were assembled. A diagnostic: only COLLATE consumes it.
+    TARGET_DEPTH(
+        ROTATE_TARGET.out.binned
+            .join(BIN_TARGET.out.metadata, by: 0)
+            .join(ch_gated.ok, by: 0)
+            .map { meta, target_fasta, secondaries, bin_metadata,
+                   gated_fq, status_json, coverage_json ->
+                [ meta, target_fasta, bin_metadata, gated_fq,
+                  coverage_json ]
+            })
+
     // Stage 11: BLAST validation
     BLAST_VALIDATE(ROTATE_TARGET.out.binned, ch_blast_db)
 
@@ -471,8 +484,9 @@ workflow {
     // remainder join also emits right-hand items with no left-hand
     // match (a null in position 1, the gate/intake slot); those belong
     // to samples on the other gate branch and are filtered out
-    // straight after each join. The assembly graph and organelle map
-    // are optional in the same way: nothing but COLLATE reads them.
+    // straight after each join. The assembly graph, organelle map and
+    // depth track are optional in the same way: nothing but COLLATE
+    // reads them.
     // They join last, after every essential join.
     ch_ok_inputs = ch_gated.ok
         .map { meta, gated_fq, status_json, coverage_json ->
@@ -505,6 +519,8 @@ workflow {
         .filter { it[1] != null }
         .join(ch_graph_svg,               by: 0, remainder: true)
         .filter { it[1] != null }
+        .join(TARGET_DEPTH.out.depth,     by: 0, remainder: true)
+        .filter { it[1] != null }
         .map { meta, intake_json, status_json, coverage_json,
                nanoplot_raw, nanoplot_clean, dedup_stats, recruit_stats,
                target_fasta, secondaries,
@@ -513,7 +529,7 @@ workflow {
                annotation_gff, annotation_summary,
                bin_metadata_json, assembly_info,
                genetic_code_json, rotation_json, isoforms,
-               organelle_map_svg, graph_svg ->
+               organelle_map_svg, graph_svg, depth_json ->
             [ meta, intake_json, status_json, coverage_json,
               nanoplot_raw ?: [], nanoplot_clean ?: [], dedup_stats ?: [],
               recruit_stats,
@@ -522,7 +538,8 @@ workflow {
               annotation_gff, annotation_summary,
               organelle_map_svg ?: [], graph_svg ?: [],
               bin_metadata_json, assembly_info,
-              genetic_code_json, rotation_json, isoforms ?: [] ]
+              genetic_code_json, rotation_json, isoforms ?: [],
+              depth_json ?: [] ]
         }
 
     ch_failed_inputs = ch_gated.failed
@@ -544,14 +561,14 @@ workflow {
               nanoplot_raw ?: [], nanoplot_clean ?: [], dedup_stats ?: [],
               recruit_stats,
               [], [], [], [], [], [], [], [], [],
-              [], [], [], [], [], [] ]
+              [], [], [], [], [], [], [] ]
         }
 
     // Samples whose reads failed the intake check go straight to COLLATE
     // with intake.json alone: no QC, recruitment or gate ran.
     ch_invalid_inputs = ch_intake.invalid
         .map { meta, intake_json ->
-            [ meta, intake_json ] + (1..21).collect { [] }
+            [ meta, intake_json ] + (1..22).collect { [] }
         }
 
     COLLATE(

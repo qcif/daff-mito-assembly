@@ -310,6 +310,20 @@ sections are unscheduled backlog.
   request (a layout seed flag) if full reproducibility of this
   diagnostic ever becomes load-bearing rather than illustrative.
 
+## Report
+
+- (task 83, 2026-12-31) **Wall time mixes time zones.** The report takes
+  the start from `workflow.start` (launcher time) and the end from the
+  clock inside the `COLLATE` container (UTC). East of UTC the end falls
+  before the start and wall time shows 00:00:00. Pass both with an offset.
+- (task 83, 2026-12-31) **Depth chart scale on `plant_mt`.** Peaks of
+  chloroplast reads (100-360x) flatten the 5x baseline. Consider cutting
+  the axis and labelling the peaks.
+- (task 83, 2026-12-31) A depth ring on the organelle map, if wanted.
+- (task 83, 2026-12-31) **`plant_mt` reports name MITOS2.** "Annotation
+  cross-checks" lists it for every mitochondrion, but it only runs on
+  `animal_mt`. The same text misspells "independent".
+
 ## Test + CI backlog
 
 - Refactor integration tests and assertions.sh into an nf-test suite
@@ -370,6 +384,15 @@ sections are unscheduled backlog.
 - `ANNOTATE` lists MITOS2's `result.gff` files with `find -printf`, which
   the MITOS2 image's BusyBox `find` does not support. The list never
   reaches `mitos.log` and the usage text fills `.command.err`.
+
+### From task 90
+
+- **A "How this report was produced" overview in `report.html`.** One
+  modal, opened from the report heading, with a figure of the whole
+  pipeline flow (reads → QC → recruitment → coverage gate → assembly →
+  annotation → barcodes). Task 90 documents each component separately
+  and left this out of scope (2026-12-31). Build it on task 90's modal
+  mechanism, and consider reusing it in `run-report.html`.
 
 ## From task 64 (§7 follow-up)
 

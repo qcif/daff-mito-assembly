@@ -21,6 +21,9 @@ the repo at .claude/venv.
   This script should be your first choice, but you can also use Claude's python
   binary directly if required:
   `$CLAUDE_VENV/.local/envs/claude/bin/python -m pytest ...`
+- Don't run the integration test for plant_mt - we dropped support for this.
+
+Check system CPU/RAM before running integration tests - if another session is running tests or the system is otherwise under load, wait for resources to free up to prevent crashing the machine. If possible, and remote resources allow, you can also use the remote-run skill to run tests on the remote VM.
 
 ## Running Nextflow
 

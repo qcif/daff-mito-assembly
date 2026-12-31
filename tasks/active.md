@@ -1,2 +1,1 @@
-- 83_target_depth_track branch:task-83-target-depth worktree:.claude/worktrees/task-83-target-depth
 - 87_trnh_psba_spacer_barcode branch:task-87-trnh-psba-spacer worktree:.claude/worktrees/task-87-trnh-psba-spacer

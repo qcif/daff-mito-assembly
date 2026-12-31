@@ -43,6 +43,7 @@ import recruit_filter  # noqa: E402
 import rotate_target  # noqa: E402
 import run_report  # noqa: E402
 import select_genetic_code  # noqa: E402
+import target_depth  # noqa: E402
 import translate_annotation_cds  # noqa: E402
 import validate_barcodes  # noqa: E402
 from report.utils import describe_schema_error  # noqa: E402
@@ -210,6 +211,16 @@ def organelle_map_args(write):
     return ['--gff', write('a.gff', [MRNA, CDS]), '--out', 'map.svg']
 
 
+def target_depth_args(write):
+    return [
+        '--reads', 'r.fq', '--coverage-json', write('coverage.json', {}),
+        '--target-fasta', write('t.fasta', [f'>{CONTIG}', SEQUENCE]),
+        '--bin-metadata', write('bin.json', {}),
+        '--min-aligned-bp', 1000, '--min-read-fraction', 0.5,
+        '--min-identity', 80, '--circular-overhang-bp', 10,
+        '--low-depth', 10, '--windows', 10, '--out-json', 'depth.json']
+
+
 def collate_args(write):
     return [
         '--meta-json', write('meta.json', {
@@ -236,6 +247,7 @@ ENTRY_POINTS = [
     (coverage_gate, coverage_gate_args),
     (bin_target, bin_target_args),
     (rotate_target, rotate_target_args),
+    (target_depth, target_depth_args),
     (select_genetic_code, select_genetic_code_args),
     (validate_barcodes, validate_barcodes_args),
     (annotate_summary, annotate_summary_args),
