@@ -102,6 +102,11 @@ td.column-flag_name {
   line-height: 1;
   cursor: pointer;
 }
+/* For a badge that stands alone or beside a button, not in line with text. */
+.info-badge-lg {
+  font-size: 1.5rem;
+  line-height: 1;
+}
 .info-badge-modal:hover {
   filter: brightness(0.8);
 }

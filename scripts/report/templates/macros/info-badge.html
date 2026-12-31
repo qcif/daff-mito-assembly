@@ -12,7 +12,10 @@
    Modal badges take the modal's ID, and `about` to complete the
    screen-reader label "About ...":
 
-     info_badge(modal="doc-coverage-gate", about="the coverage gate") #}
+     info_badge(modal="doc-coverage-gate", about="the coverage gate")
+
+   Pass class_list="info-badge-lg" where the badge stands alone or beside
+   a button, rather than in line with text. #}
 {% macro info_badge(text="", class_list="", placement="top", modal=None, about="this section") %}
 {%- if modal -%}
 <button

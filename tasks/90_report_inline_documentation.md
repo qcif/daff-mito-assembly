@@ -171,7 +171,9 @@ entry point for both features. Intended use:
 - **Badge style.** A modal badge keeps the "ⓘ" character, coloured with
   Bootstrap's `text-primary` and no background or outline. Cursor is
   `pointer`. Tooltip-only badges keep today's grey and `help` cursor.
-  Give the button a visible focus ring.
+  Give the button a visible focus ring. A badge that stands alone or
+  beside a button takes the larger `info-badge-lg` class; one in line with
+  text takes the text's size.
 - **Shared shell.** One macro, e.g. `doc_modal(id, title)` taking its
   body as a block, renders the standard Bootstrap modal: title, close
   button, `modal-dialog-scrollable`, `modal-lg`, `aria-labelledby`.

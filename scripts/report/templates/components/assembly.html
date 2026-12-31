@@ -382,7 +382,7 @@
           data-bs-target="#confidenceModal">
           Annotation statistics
         </button>
-        {{ info_badge(modal="doc-annotation-confidence", about="annotation statistics") }}
+        {{ info_badge(modal="doc-annotation-confidence", about="annotation statistics", class_list="info-badge-lg") }}
         {% endif %}
         {% if annotation_gff_src %}
         <a class="btn btn-primary" download="organelle_annotation.gff" href="{{ annotation_gff_src }}">
