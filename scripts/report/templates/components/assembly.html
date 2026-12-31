@@ -108,10 +108,17 @@
 
     {% if assembly_view.coverage_chart.bars or assembly_view.coverage_chart.mapped %}
     <div class="col-sm-5">
-      {% set mapped_help = "Diamonds: median depth of the assembled reads mapped back onto each final target contig by this workflow. Depth along each contig is charted in the Validation tab. " if assembly_view.coverage_chart.mapped else "" %}
       <h4 class="h6 text-center">
         Per-contig coverage
-        {{ info_badge("Bars: mean coverage per contig, as estimated by the assembler (Flye). " ~ mapped_help ~ "Off-target contigs are summarised as a single bar showing their length-weighted mean, with whiskers from the lowest to the highest contig; per-contig figures are in Contig statistics.") }}
+        {% call info_badge() %}
+        <ul>
+          <li><b>Bars</b>: mean coverage of each contig, from the assembler (Flye)</li>
+          {% if assembly_view.coverage_chart.mapped %}
+          <li><b>Diamonds</b>: median depth of reads mapped back onto each target contig; charted in the Validation tab</li>
+          {% endif %}
+          <li><b>Off-target</b>: one bar for all of them (length-weighted mean), with whiskers from lowest to highest; see Contig statistics for each</li>
+        </ul>
+        {% endcall %}
       </h4>
       <div id="contig-coverage-chart" style="width: 100%;"></div>
       <script>

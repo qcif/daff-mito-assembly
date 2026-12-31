@@ -629,6 +629,8 @@ merged or dropped.
 - **Added macro argument:** `about=` supplies the badge's `aria-label`.
 - **Estimated coverage tooltip** also covers "Mapped (median)", a bar
   that task 83 added and §5.1 does not list.
+- **Per-contig coverage tooltip** is also a bullet list now, at the user's
+  request; §5.1 does not list it.
 - **Low coverage rarely means a truncated gene.** `qcovhsp` is the share
   of the annotated gene (not of the reference) in the single best
   aligned stretch, so a frame-shifting indel splits the match and lowers

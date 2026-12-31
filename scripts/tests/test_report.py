@@ -3655,6 +3655,19 @@ class TestRichTooltips(unittest.TestCase):
                 t for t in self._titles(metadata) if "Assembled" in t)
             self.assertEqual("<b>Subsampled</b>" in title, subsampled)
 
+    def test_per_contig_coverage_mentions_diamonds_only_when_drawn(self):
+        metadata = base_metadata("ok")
+        metadata["assembly"]["contigs"] = [{
+            "contig": "contig_1", "length": 16000, "coverage": 40,
+            "circular": True}]
+        for depth in (
+            None, {"per_contig": [{"contig": "contig_1", "median": 41.0}]},
+        ):
+            metadata["assembly"]["depth"] = depth
+            title = next(
+                t for t in self._titles(metadata) if "<b>Bars</b>" in t)
+            self.assertEqual("<b>Diamonds</b>" in title, depth is not None)
+
     def test_gate_statuses_are_listed_by_their_badge_names(self):
         title = next(
             t for t in self._titles(base_metadata("ok")) if "warn floor" in t)
