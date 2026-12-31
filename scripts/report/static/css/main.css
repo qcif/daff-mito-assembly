@@ -91,21 +91,27 @@ td.column-flag_name {
   cursor: help;
   color: var(--bs-gray);
 }
-/* A badge that opens a documentation modal: a filled info-blue circle. */
+/* A badge that opens a documentation modal. The disc's fill and outline
+   are one SVG circle, so they line up whatever font is in use. */
 .info-badge-modal {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
-  width: 1.5rem;
-  height: 1.5rem;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  font-size: 1.1rem;
-  line-height: 1;
+  background: none;
+  color: var(--bs-dark);
   vertical-align: middle;
   cursor: pointer;
+}
+.info-badge-modal svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: currentColor;
+}
+.info-badge-disc {
+  fill: var(--bs-info);
+  stroke: currentColor;
 }
 .info-badge-modal:hover {
   filter: brightness(0.92);

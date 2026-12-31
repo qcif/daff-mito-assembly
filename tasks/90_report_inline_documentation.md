@@ -625,6 +625,9 @@ user's review of the rendered reports before the other nine modals.
   those alone, rather than `html` being on for every info badge (§3.2).
   Plain-string badges stay plain text, so a `<` or a sample value in one
   can never become markup.
+- **Modal badge icon is an inline SVG**, coloured with `var(--bs-info)`,
+  not the "ⓘ" character: the character's size and centring depend on the
+  browser's font, so it never lined up with a blue background.
 - **Added macro argument:** `about=` supplies the badge's `aria-label`.
 - **Estimated coverage tooltip** also covers "Mapped (median)", a bar
   that task 83 added and §5.1 does not list.

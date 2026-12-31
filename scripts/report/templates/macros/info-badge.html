@@ -17,11 +17,11 @@
 {%- if modal -%}
 <button
   type="button"
-  class="info-badge info-badge-modal bg-info text-dark {{ class_list }}"
+  class="info-badge info-badge-modal {{ class_list }}"
   aria-label="About {{ about | e }}"
   data-bs-toggle="modal"
   data-bs-target="#{{ modal }}"
->&#9432;</button>
+><svg viewBox="0 0 16 16" aria-hidden="true"><circle class="info-badge-disc" cx="8" cy="8" r="7.5"/><circle cx="8" cy="4.5" r="0.95"/><rect x="7.25" y="6.5" width="1.5" height="5.5"/></svg></button>
 {%- else -%}
 <span
   class="info-badge {{ class_list }}"

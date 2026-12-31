@@ -3274,9 +3274,9 @@ class TestInfoBadgeMacro(unittest.TestCase):
     def _badge(self, source):
         j2 = Environment(loader=FileSystemLoader(str(TEMPLATE_DIR)))
         html = j2.from_string(INFO_BADGE_IMPORT + source).render()
-        elements = _elements(html)
-        self.assertEqual(len(elements), 1, msg=html)
-        return elements[0], html
+        badges = [e for e in _elements(html) if "info-badge" in e["classes"]]
+        self.assertEqual(len(badges), 1, msg=html)
+        return badges[0], html
 
     def test_plain_string_is_the_tooltip(self):
         badge, _ = self._badge('{{ info_badge("Plain text.") }}')
@@ -3310,13 +3310,13 @@ class TestInfoBadgeMacro(unittest.TestCase):
         self.assertEqual(attrs["data-bs-target"], "#doc-x")
         self.assertEqual(attrs["aria-label"], "About the gate")
         self.assertNotIn("title", attrs)
-        self.assertIn("bg-info", badge["classes"])
+        self.assertIn("info-badge-modal", badge["classes"])
 
     def test_tooltip_only_badge_has_no_modal_attributes(self):
         badge, _ = self._badge('{{ info_badge("How.") }}')
         for attr in ("data-bs-toggle", "data-bs-target", "aria-label"):
             self.assertNotIn(attr, badge["attrs"])
-        self.assertNotIn("bg-info", badge["classes"])
+        self.assertNotIn("info-badge-modal", badge["classes"])
 
 
 class TestDocModals(unittest.TestCase):
