@@ -45,6 +45,12 @@ sections are unscheduled backlog.
 
 ### Barcode extraction (`EXTRACT_BARCODES` / C5)
 
+- (task 87, 2026-12-31) **Taxodactyl does not list `psbA`, `trnH` or 12S.**
+  Its `scripts/config/loci.json` has none of them, so the `trnH-psbA`
+  spacer (shipped as `psbA`) and `12S` may not be recognised downstream.
+  `trnL` and `16s` are listed. Agree names with Taxodactyl and add them
+  there (principle 9).
+
 - (task 30, 2026-08-05) **Only 1/6 `animal_mt` barcode loci clear the
   60% identity floor on `INT-ANIMAL-01` — this is a reference-panel
   problem, and the fix is a panel change, not a threshold nudge.**
@@ -234,7 +240,10 @@ sections are unscheduled backlog.
   the start from `workflow.start` (launcher time) and the end from the
   clock inside the `COLLATE` container (UTC). East of UTC the end falls
   before the start and wall time shows 00:00:00. Pass both with an offset.
-- (task 83, 2026-12-31) "Annotation cross-checks" misspells "independent".
+- (task 90, 2026-12-31) **`invalid_length` explanation is out of date.**
+  `BARCODE_DROPOUT_REASONS` says the length is not a multiple of 3. Such a
+  barcode now ships with a `frame` badge; the reason only means that no
+  usable sequence could be cut out.
 
 ## Test + CI backlog
 

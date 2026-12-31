@@ -5,7 +5,7 @@
 `bin/report/report.py`, `scripts/tests/test_report.py` and spec §6a. No
 pipeline stage, container or fixture changes.
 
-**Status:** ready for execution. Scope decisions are in §7.
+**Status:** complete (2026-12-31). Scope decisions are in §7.
 **Precondition:** none. Task 83 (read depth track) has merged and is
 covered in §4.10. Task 87 is in progress and adds a report component;
 document it if it has merged when this task starts. Re-read the
@@ -614,9 +614,8 @@ does not cover this work; the unit tests and manual checks do.
 
 ## Outcomes
 
-**In progress.** Steps 1 to 3 of §9 are done (2026-12-31): macro, rich
-tooltips, modal shell and `doc-annotation-confidence`. Waiting for the
-user's review of the rendered reports before the other nine modals.
+**Complete (2026-12-31).** All ten modals in §4 are in place, with none
+merged or dropped.
 
 - **Tooltip component:** Bootstrap's own. The 5.0.2 sanitiser already
   allows every tag in §3.2, and tooltips draw above modals.
@@ -635,14 +634,36 @@ user's review of the rendered reports before the other nine modals.
   aligned stretch, so a frame-shifting indel splits the match and lowers
   it on a full-length gene. Over 9 animal samples from earlier runs, 9 of
   14 genes whose length is not a multiple of 3 scored below the
-  threshold, against 15 of 79 in-frame genes. The modal says this. The
-  labels in `bin/report/confidence.py` ("Truncated fragment") and the
-  Completeness icon tooltip still say otherwise; not changed, since §3.2
-  excludes those strings.
-- **Checked in headless Chrome 1920 px and 500 px wide**, on real
-  `animal_mt` and `plant_pt` output: opens by mouse, Enter and Space;
-  Escape closes it and focus returns; modal badges show no tooltip; tooltips
-  stay in the window and above `#subsamplingModal`; no scrolling at
-  1080p; graph and map modals still open; a cloned DOM (as "Save as
-  read-only" makes) still works. Firefox not checked yet.
-- **Size:** about 6 kB more per report so far.
+  threshold, against 15 of 79 in-frame genes. The modal says this.
+  With the user's approval, the label "Truncated fragment, well-referenced
+  clade" and its icon tooltip became "Broken or partial match", an
+  exception to §3.2.
+- **Corrections to the brief, from the code:** a barcode whose length is
+  not a multiple of 3 is flagged `frame`, not rejected (§4.9). "MITOS2
+  only" lists only the calls held back; usable ones are added to the
+  annotation (§4.3). A line in the assembly graph is a segment, not a
+  contig (§4.5).
+- **Report bug fixed:** `plant_mt` reports said MITOS2 had been run. The
+  text now follows the assembly target, not the organelle name.
+- **Task 87 merged during this task**, so `doc-barcodes` covers
+  primer-defined barcodes when the sample's panel has any.
+- **Badges follow their content:** the assembly graph and read depth badges
+  appear only when there is a graph or a depth track.
+- **`doc-assembly-graph` is `modal-xl` on `plant_pt`.** The existing
+  chloroplast figure is unreadable at `modal-lg`. It is 945 px tall, so it
+  scrolls when the browser's own toolbars take up part of a 1080p screen.
+- **`doc-annotation`** has no figure: the map's legend covers strand.
+- **Run report:** "Status breakdown" opens the same outcome modal, with
+  `error` added.
+- **Spec:** §6a.1, §6a.2, §6a.4 and §6a.5 updated. §6a.2 corrected where it
+  called a low-coverage gene a truncated fragment.
+- **Checked in headless Chrome, network blocked,** on `animal_mt`,
+  `plant_pt` and `plant_mt` integration output, a `fail` report made by
+  editing real metadata, and a run report. Every modal opens on click,
+  closes on Escape, returns focus and does not scroll at 1920 x 1080. Enter
+  and Space, tooltips at 1920 and 500 px, tooltips above
+  `#subsamplingModal`, the graph and map modals, and a cloned DOM (as "Save
+  as read-only" makes) were checked on `doc-annotation-confidence`.
+- **Firefox:** badge rendering and two modals opened by script. Keyboard
+  use and tooltips were not checked there.
+- **Size:** about 32 to 37 kB more per report (budget 60 kB).

@@ -110,7 +110,11 @@ class BaseCase(unittest.TestCase):
     def _run(
         self, gff_lines, fasta_records, loci, assembly_target, tables,
         min_identity=60.0, partial_min_nt=0, single_copy=False,
+        bin_metadata=None,
     ):
+        if bin_metadata is not None:
+            bin_metadata = self._write(
+                "bin_metadata.json", json.dumps(bin_metadata))
         gff_path = self._write("cds.gff", "\n".join(gff_lines) + "\n")
         fasta_text = "".join(
             f">{seqid}\n{seq}\n" for seqid, seq in fasta_records.items()
@@ -120,7 +124,7 @@ class BaseCase(unittest.TestCase):
             "loci.json", json.dumps({assembly_target: loci}))
         gene_sets_path = self._write(
             "gene_sets.json", json.dumps({"sets": {assembly_target: {
-                "protein_coding": ["COX1", "ATP6"],
+                "protein_coding": ["COX1", "ATP6", "psbA"],
                 "protein_coding_aliases": {"COX1": ["COI"]},
             }}}))
         out_fasta = self.tmp / "barcodes.fasta"
@@ -131,7 +135,7 @@ class BaseCase(unittest.TestCase):
             gff_path, fasta_path, assembly_target, loci_path,
             gene_sets_path, tables, min_identity, out_fasta, out_coords,
             out_tsv, partial_min_nt=partial_min_nt,
-            single_copy=single_copy,
+            single_copy=single_copy, bin_metadata=bin_metadata,
         )
         return out_fasta, out_coords, out_tsv
 
@@ -469,6 +473,192 @@ class TestCaseMatrix(BaseCase):
                 self.assertEqual(rc, 0)
 
 
+FWD_PRIMER = "CGCGCATGGTGGATTCACAATCC"
+REV_PRIMER = "GTTATGCATGAACGTAATGCTC"
+SPACER = "ATTAGGACCA" * 12
+GENE_BODY = "GGTGCTCTTA" * 20
+SPACER_LOCUS = {
+    "gene": "psbA", "region": "trnH-psbA spacer", "method": "primers",
+    "forward": {"name": "trnHf", "seq": FWD_PRIMER},
+    "reverse": {"name": "psbAr", "seq": REV_PRIMER},
+    "max_mismatches": 2, "product_length": [50, 400], "source": "test",
+}
+AMPLICON = FWD_PRIMER + SPACER + revcomp(REV_PRIMER)
+PLASTOME = "TTGACCATAG" * 10 + AMPLICON + GENE_BODY
+C4_METADATA = {"target_source": "c4_plastid_path1"}
+
+
+class TestPrimerLocus(BaseCase):
+    """psbA's barcode is the trnH-psbA spacer, never its CDS."""
+
+    # psbA's CDS starts inside the reverse primer site (244-265).
+    GENE_SPAN = (250, 450)
+
+    def _psba(self, contig, span=GENE_SPAN, **kwargs):
+        features = feature_lines(
+            "MP1", "path1", *span, "-", "NC_1_psbA", 0.99)
+        paths = self._run(
+            features, {"path1": contig}, kwargs.pop("loci", [SPACER_LOCUS]),
+            "plant_pt", [11], **kwargs)
+        return (self._tsv_rows(paths[2]), paths[0].read_text(),
+                paths[1].read_text())
+
+    def test_spacer_replaces_cds(self):
+        [row], fasta, coords = self._psba(PLASTOME)
+        self.assertEqual(
+            fasta, ">psbA_path1_124_243 region=trnH-psbA_spacer "
+            f"method=primers\n{SPACER}\n")
+        self.assertEqual(
+            (row["gene"], row["status"], row["region"], row["method"]),
+            ("psbA", "pass", "trnH-psbA spacer", "primers"))
+        self.assertEqual(
+            (row["forward_start"], row["forward_end"],
+             row["forward_mismatches"]), ("101", "123", "0"))
+        self.assertEqual(
+            (row["reverse_start"], row["reverse_end"],
+             row["reverse_mismatches"]), ("244", "265", "0"))
+        self.assertEqual(row["gene_overlap"], "true")
+        for column in vb.CDS_ONLY_COLUMNS:
+            self.assertEqual(row[column], "not_applicable", column)
+        self.assertEqual(
+            [line.split("\t")[2] for line in coords.splitlines()],
+            ["PCR_product", "primer_binding_site", "primer_binding_site"])
+        self.assertNotIn("\tCDS\t", coords)
+
+    def test_cds_rows_say_so(self):
+        gene = clean_cds(20)
+        paths = self._run(
+            feature_lines("MP1", "c", 1, len(gene), "+", "A_rbcL", 0.9),
+            {"c": gene}, ["rbcL", "matK"], "plant_pt", [11])
+        for row in self._tsv_rows(paths[2]):
+            self.assertEqual(
+                (row["region"], row["method"]), ("CDS", "protein_alignment"))
+            for column in vb.PRIMER_COLUMNS:
+                self.assertEqual(row[column], "not_applicable")
+
+    def test_missing_site_is_not_found_never_cds(self):
+        contig = PLASTOME.replace(FWD_PRIMER, "A" * len(FWD_PRIMER))
+        [row], fasta, coords = self._psba(contig)
+        self.assertEqual(
+            (row["status"], row["reason"]),
+            ("not_found", "primer_site_not_found"))
+        self.assertGreater(int(row["forward_mismatches"]), 2)
+        self.assertEqual(row["reverse_mismatches"], "0")
+        self.assertEqual((row["start"], row["gene_overlap"]), ("", ""))
+        self.assertEqual((fasta, coords), ("", ""))
+
+    def test_empty_assembly(self):
+        paths = self._run([], {}, [SPACER_LOCUS], "plant_pt", [11])
+        [row] = self._tsv_rows(paths[2])
+        self.assertEqual(row["reason"], "primer_site_not_found")
+        self.assertEqual(row["forward_mismatches"], "")
+
+    def test_unpaired_sites_not_found(self):
+        [row], fasta, _ = self._psba(PLASTOME[180:] + PLASTOME[:180])
+        self.assertEqual(
+            (row["status"], row["reason"]),
+            ("not_found", "primers_not_paired"))
+        self.assertEqual(fasta, "")
+
+    def test_length_out_of_range_fails(self):
+        locus = {**SPACER_LOCUS, "product_length": [200, 400]}
+        [row], fasta, _ = self._psba(PLASTOME, loci=[locus])
+        self.assertEqual(
+            (row["status"], row["reason"], row["length_nt"]),
+            ("fail", "product_length_out_of_range", "120"))
+        self.assertEqual(fasta, "")
+
+    def test_multiple_products_all_listed_none_shipped(self):
+        second = FWD_PRIMER + SPACER[:80] + revcomp(REV_PRIMER)
+        rows, fasta, coords = self._psba(PLASTOME + GENE_BODY + second)
+        self.assertEqual(
+            [(r["status"], r["reason"], r["length_nt"]) for r in rows],
+            [("fail", "multiple_products", "120"),
+             ("fail", "multiple_products", "80")])
+        self.assertEqual((fasta, coords), ("", ""))
+
+    def test_fallback_primers_used_and_named(self):
+        fallback = {
+            "forward": {"name": "F2", "seq": FWD_PRIMER},
+            "reverse": {"name": "R2", "seq": REV_PRIMER},
+            "max_mismatches": 3, "product_length": [50, 400],
+            "source": "citation"}
+        locus = {
+            **SPACER_LOCUS, "fallbacks": [fallback], "max_mismatches": 0,
+            "forward": {"name": "F1", "seq": "ACGGTCTTAGGCAACTTGAC"}}
+        with self.assertLogs(level="INFO") as log:
+            [row], fasta, coords = self._psba(PLASTOME, loci=[locus])
+        self.assertIn("using fallback primers F2/R2", "".join(log.output))
+        self.assertEqual(
+            (row["status"], row["forward_primer"], row["reverse_primer"],
+             row["region"]), ("pass", "F2", "R2", "trnH-psbA spacer"))
+        self.assertEqual(
+            (row["forward_primer_seq"], row["reverse_primer_seq"]),
+            (FWD_PRIMER, REV_PRIMER))
+        self.assertIn(SPACER, fasta)
+        self.assertIn("Name=F2", coords)
+
+    def test_weaker_product_ignored_and_counted(self):
+        weaker = "A" + FWD_PRIMER[1:] + SPACER[:80] + revcomp(REV_PRIMER)
+        with self.assertLogs(level="INFO") as log:
+            [row], fasta, _ = self._psba(PLASTOME + GENE_BODY + weaker)
+        output = "\n".join(log.output)
+        self.assertIn(
+            "Locus psbA: 1 weaker primer match(es) ignored", output)
+        self.assertNotIn("not a whole number of codons", output)
+        self.assertNotIn("not_applicable", output)
+        self.assertEqual(
+            (row["status"], row["length_nt"],
+             row["weaker_products_ignored"]), ("pass", "120", "1"))
+        self.assertEqual(fasta.count(">"), 1)
+
+    def test_minus_strand(self):
+        size = len(PLASTOME)
+        [row], fasta, coords = self._psba(
+            revcomp(PLASTOME),
+            span=(size - self.GENE_SPAN[1] + 1, size - self.GENE_SPAN[0] + 1))
+        self.assertEqual((row["strand"], row["gene_overlap"]), ("-", "true"))
+        self.assertIn(SPACER, fasta)
+        self.assertEqual(
+            [line.split("\t")[6] for line in coords.splitlines()],
+            ["-", "-", "+"])
+
+    def test_across_origin_of_circular_target(self):
+        contig = PLASTOME[180:] + PLASTOME[:180]
+        size = len(contig)
+        span = tuple(p - 180 for p in self.GENE_SPAN)
+        contig_circular = {"contigs": [
+            {"contig_id": "path1", "circular": True,
+             "circular_method": "flye_circ"},
+            {"contig_id": "other", "circular": False,
+             "circular_method": "none"}]}
+        for metadata in (C4_METADATA, contig_circular):
+            with self.subTest(metadata=metadata):
+                [row], fasta, _ = self._psba(
+                    contig, span=span, bin_metadata=metadata)
+                self.assertEqual(row["status"], "pass")
+                self.assertGreater(int(row["end"]), size)
+                self.assertEqual(row["gene_overlap"], "true")
+                self.assertIn(SPACER, fasta)
+
+    def test_product_away_from_the_gene_is_flagged(self):
+        [row], _, _ = self._psba(PLASTOME, span=(300, 450))
+        self.assertEqual((row["status"], row["gene_overlap"]),
+                         ("pass", "false"))
+
+    def test_rna_gene_has_no_cds_to_overlap(self):
+        locus = {**SPACER_LOCUS, "gene": "16S", "annotated_as": "rrnL"}
+        [row], fasta, _ = self._psba(PLASTOME, loci=[locus])
+        self.assertEqual(
+            (row["gene"], row["status"], row["gene_overlap"]),
+            ("16S", "pass", "not_applicable"))
+        self.assertTrue(fasta.startswith(">16S_path1_"))
+
+    def test_malformed_panel_raises(self):
+        with self.assertRaises(ValueError):
+            self._psba(PLASTOME, loci=[{"gene": "psbA"}])
+
+
 class TestParserEdgeCases(unittest.TestCase):
 
     def setUp(self):
@@ -584,6 +774,25 @@ class TestCigarAwareTranslation(BaseCase):
     def test_cigar_tag_extracts_cg_field(self):
         line = paf_comment("ACC1_COX1", "5M2G5M")
         self.assertEqual(vb.cigar_tag(line), "5M2G5M")
+
+    def test_paf_coverage(self):
+        for fields, expected in (
+            ("359\t129\t266", 0.382), ("100\t0\t100", 1.0),
+            ("0\t0\t0", None), ("x\t0\t1", None), ("100", None),
+        ):
+            self.assertEqual(
+                vb.paf_coverage(f"##PAF\tNC_1_nad1\t{fields}"), expected)
+
+    def test_reference_coverage_reaches_the_table(self):
+        paf = "##PAF\tNC_1_COX1\t200\t0\t100\t+\tcontig_1"
+        hit = feature_lines(
+            "MP1", "contig_1", 1, 300, "+", "NC_1_COX1", 0.9)
+        for lines, expected in (([paf, *hit], "0.5"), (hit, "")):
+            paths = self._run(
+                lines, {"contig_1": "ATG" + "GCA" * 98 + "TAA"}, ["COX1"],
+                "animal_mt", [5])
+            [row] = self._tsv_rows(paths[2])
+            self.assertEqual(row["reference_coverage"], expected)
 
     def test_cigar_tag_returns_none_when_absent(self):
         line = "##PAF\tACC1_COX1\t100\t0\t100\t+\tc1\t1000\t0\t100"

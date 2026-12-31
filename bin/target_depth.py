@@ -292,7 +292,8 @@ def main() -> int:
             total = 0
             kept = []
             with open(paf) as fh:
-                for total, line in enumerate(fh, 1):
+                for line in fh:
+                    total += 1
                     aln = parse_paf_line(line)
                     if passes_filters(
                         aln, args.min_aligned_bp, args.min_read_fraction,

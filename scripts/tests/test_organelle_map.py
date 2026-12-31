@@ -276,14 +276,14 @@ class ClusterLociTests(unittest.TestCase):
     def test_cluster_group_of_empty_list_returns_no_clusters(self):
         self.assertEqual(om._cluster_group([]), [])
 
-    def test_other_feats_never_flagged_as_barcode(self):
+    def test_other_feats_labelled_only_when_in_panel(self):
         other = [{
-            'seqid': 'c1', 'source': 'mitfi', 'kind': 'tRNA',
-            'strand': '+', 'start': 1, 'end': 10, 'gene': 'COX1',
+            'seqid': 'c1', 'source': 'mitfi', 'kind': 'rRNA',
+            'strand': '+', 'start': 1, 'end': 10, 'gene': gene,
             'pident': None, 'qcovhsp': None, 'bitscore': None,
-        }]
-        loci = om.cluster_loci([], other, frozenset({'COX1'}))
-        self.assertFalse(loci[0]['is_barcode'])
+        } for gene in ('rrnL', 'rrnS')]
+        loci = om.cluster_loci([], other, frozenset({'RRNL'}))
+        self.assertEqual([x['is_barcode'] for x in loci], [True, False])
 
     def test_primary_gene_in_panel_is_labelled(self):
         feats = [self._cds('COX1', 10, 100)]
@@ -330,6 +330,20 @@ class LoadLocusPanelTests(unittest.TestCase):
         self.assertEqual(om.load_locus_panel(None, 'animal_mt'), frozenset())
         path = _write(self.tmp, "p.json", json.dumps({"animal_mt": ["COX1"]}))
         self.assertEqual(om.load_locus_panel(path, None), frozenset())
+
+    def test_primer_locus_labels_its_gene(self):
+        path = _write(self.tmp, "p.json", json.dumps({
+            "plant_pt": ["rbcL", {"gene": "psbA", "method": "primers"}]}))
+        self.assertEqual(
+            om.load_locus_panel(path, "plant_pt"), {"RBCL", "PSBA"})
+
+    def test_rna_barcode_labelled_by_its_annotated_name(self):
+        path = _write(self.tmp, "p.json", json.dumps({"animal_mt": [
+            {"gene": "16S", "method": "primers", "annotated_as": "rrnL"}]}))
+        panel = om.load_locus_panel(path, "animal_mt")
+        self.assertEqual(panel, {"RRNL"})
+        loci = om.cluster_loci([], [{"gene": "rrnL"}, {"gene": "rrnS"}], panel)
+        self.assertEqual([x["is_barcode"] for x in loci], [True, False])
 
     def test_missing_file_returns_empty(self):
         self.assertEqual(

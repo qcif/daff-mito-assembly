@@ -6,7 +6,9 @@
 // that fails only on a short, isolated internal stop may ship a
 // verbatim, contiguous sub-span of its own coordinates as a labelled
 // `partial` (task 51) rather than being dropped outright — see spec
-// §2 stage 13, §2.2 C5.
+// §2 stage 13, §2.2 C5. Loci declared with primers (the trnH-psbA
+// spacer) are extracted by in-silico PCR; bin_metadata.json says which
+// contigs are circular.
 
 process EXTRACT_BARCODES {
     tag          "${meta.sample_id}"
@@ -18,7 +20,8 @@ process EXTRACT_BARCODES {
                  saveAs: { fn -> fn.startsWith('logs/') ? null : fn }
 
     input:
-    tuple val(meta), path(target_fasta), path(cds_gff), path(genetic_code_json)
+    tuple val(meta), path(target_fasta), path(cds_gff), path(genetic_code_json),
+          path(bin_metadata)
     path locus_panel
     path gene_sets
 
@@ -42,6 +45,7 @@ process EXTRACT_BARCODES {
         --assembly-target ${meta.assembly_target} \\
         --locus-panel ${locus_panel} \\
         --gene-sets ${gene_sets} \\
+        --bin-metadata ${bin_metadata} \\
         --genetic-codes ${codes} \\
         --min-identity ${min_identity} \\
         --partial-min-nt ${params.barcode_partial_min_nt} \\

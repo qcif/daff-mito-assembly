@@ -1010,7 +1010,7 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
     found=0; candidates=0; partial=0
     while IFS= read -r locus; do
         if ! jq -e --arg g "$locus" \
-                "[.${target}[] | ascii_downcase] | index(\$g | ascii_downcase)" \
+                "[.${target}[] | (.gene? // .) | ascii_downcase] | index(\$g | ascii_downcase)" \
                 assets/loci.json >/dev/null; then
             continue  # not a barcode-panel locus — nothing to recover
         fi
@@ -1052,9 +1052,11 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
             echo "OK:   $sample validation.tsv has ${n_rows} rows (>= ${n_loci} panel loci)"
         fi
         # The number of flagged barcodes depends on Flye's consensus, so
-        # only the column and its values are checked.
+        # only the column and its values are checked. A primer-defined
+        # barcode (method, col 18) has no reading frame.
         if awk -F'\t' '
                 NR==1 {for (i=1; i<=NF; i++) if ($i=="frame_ok") c=i; next}
+                c && $18=="primers" {if ($c!="not_applicable") bad=1; next}
                 c && ($2=="pass" || $2=="partial") \
                     && $c!="true" && $c!="false" {bad=1}
                 END {exit !(c && !bad)}' "$validation_tsv"; then
@@ -1076,7 +1078,8 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
     # than parsing the FASTA header — both locus and seqid can
     # themselves contain underscores (e.g. "contig_10"), which makes
     # the <locus>_<seqid>_<start>_<end> header ambiguous to split back
-    # apart.
+    # apart. Primer-defined barcodes are the one exception: they are not
+    # CDS, and are checked against their primer sites below.
     if [[ ! -s "$cds_gff" ]]; then
         echo "FAIL: $sample cds.gff missing or empty"
         FAILED=1
@@ -1091,7 +1094,7 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
             mismatch=1
             FAILED=1
         fi
-    done < <(awk -F'\t' 'NR>1 && $2=="pass" {print $4"\t"$5"\t"$6}' "$validation_tsv")
+    done < <(awk -F'\t' 'NR>1 && $2=="pass" && $18!="primers" {print $4"\t"$5"\t"$6}' "$validation_tsv")
     while IFS=$'\t' read -r seqid start end source_start source_end; do
         if ! awk -F'\t' -v s="$seqid" -v a="$source_start" -v b="$source_end" \
                 '$1==s && $3=="CDS" && $4==a && $5==b {found=1}
@@ -1112,8 +1115,107 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
         'NR>1 && $2=="partial" {print $4"\t"$5"\t"$6"\t"$11"\t"$12}' \
         "$validation_tsv")
     if (( mismatch == 0 )); then
-        echo "OK:   $sample all barcodes.fasta records match or lie" \
-             "within a cds.gff row"
+        echo "OK:   $sample all CDS barcodes match or lie within a" \
+             "cds.gff row"
+    fi
+done
+
+# Primer-defined barcodes: each is labelled as its panel region, has its
+# primers cut off, and sits where it should relative to the annotation,
+# never at fixed coordinates (rule 19).
+for sample in "${ASSEMBLING_SAMPLES[@]}"; do
+    [[ -s "$OUTDIR/$sample/barcodes/${sample}.validation.tsv" ]] || continue
+    if ! python3 - "$OUTDIR/$sample" "$sample" "${SAMPLE_TARGET[$sample]}" <<'PY'
+import csv
+import json
+import re
+import sys
+from pathlib import Path
+
+root, sample, target = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+# Barcode -> the features its two ends must lie in, or (between) the
+# features it must lie between.
+ENDS_IN = {'psbA': ('trnH-GUG', 'psbA'), '12S': ('rrnS', 'rrnS'),
+           '16S': ('rrnL', 'rrnL')}
+BETWEEN = {'trnL': ('trnT-UGU', 'trnF-GAA')}
+
+panel = json.loads(Path('assets/loci.json').read_text())
+loci = [e for e in panel[target] if isinstance(e, dict)]
+with open(root / 'barcodes' / f'{sample}.validation.tsv') as fh:
+    all_rows = list(csv.DictReader(fh, delimiter='\t'))
+records = [r.partition('\n') for r in
+           (root / 'barcodes.fasta').read_text().split('>')[1:]]
+features = {}
+for line in (root / 'organelle_annotation.gff').read_text().splitlines():
+    fields = line.split('\t')
+    if len(fields) != 9 or fields[2] not in ('mRNA', 'tRNA', 'rRNA'):
+        continue
+    name = (re.search(r'Target=\S+_(\S+) ', fields[8])
+            or re.search(r'(?:^|;)Name=([^;]+)', fields[8]))
+    if name:
+        features.setdefault((fields[0], name[1]), []).append(
+            (int(fields[3]), int(fields[4])))
+complement = str.maketrans('ACGT', 'TGCA')
+
+
+def problem(locus):
+    gene = locus['gene']
+    rows = [r for r in all_rows if r['gene'] == gene]
+    if len(rows) != 1 or rows[0]['status'] != 'pass':
+        return f"not recovered once: {[(r['status'], r['reason']) for r in rows]}"
+    row = rows[0]
+    if (row['region'], row['method']) != (locus['region'], 'primers'):
+        return 'not labelled as its panel region'
+    if row['gene_overlap'] == 'false':
+        return 'gene_overlap is false'
+    # Neither test organism needs a fallback pair.
+    if row['forward_primer'] != locus['forward']['name']:
+        return f"used fallback primers {row['forward_primer']}"
+    start, end = int(row['start']), int(row['end'])
+
+    def spans(name):
+        return features.get((row['seqid'], name), [])
+
+    def inside(position, name):
+        return any(a <= position <= b for a, b in spans(name))
+
+    if gene in ENDS_IN:
+        one, two = ENDS_IN[gene]
+        placed = ((inside(start, one) and inside(end, two))
+                  or (inside(end, one) and inside(start, two)))
+    else:
+        one, two = BETWEEN[gene]
+        placed = any(min(a[1], b[1]) < start and end < max(a[0], b[0])
+                     for a in spans(one) for b in spans(two))
+    if not placed:
+        return f'{start}-{end} is misplaced: {one} {spans(one)}, {two} {spans(two)}'
+    found = [(h, q.replace('\n', '')) for h, _, q in records
+             if h.startswith(f'{gene}_')]
+    if len(found) != 1:
+        return f'{len(found)} records in barcodes.fasta'
+    header, seq = found[0]
+    if f"region={locus['region'].replace(' ', '_')} method=primers" not in header:
+        return f'FASTA header does not name the region: {header}'
+    if not len(seq) == int(row['length_nt']) == end - start + 1:
+        return 'length disagrees between barcodes.fasta and validation.tsv'
+    if (locus['forward']['seq'] in seq
+            or locus['reverse']['seq'].translate(complement)[::-1] in seq):
+        return 'sequence still contains a primer'
+    print(f"OK:   {sample} {gene} barcode is the {locus['region']},"
+          f' {len(seq)} nt, correctly placed')
+    return None
+
+
+failed = False
+for locus in loci:
+    issue = problem(locus)
+    if issue:
+        failed = True
+        print(f"FAIL: {sample} {locus['gene']} barcode {issue}")
+sys.exit(failed)
+PY
+    then
+        FAILED=1
     fi
 done
 
@@ -1660,7 +1762,7 @@ for sample in "${ASSEMBLING_SAMPLES[@]}"; do
 import json, re, sys
 svg = open('$svg').read()
 panel = json.load(open('assets/loci.json')).get('$target', [])
-panel_upper = {g.upper() for g in panel}
+panel_upper = {(g.get('annotated_as', g['gene']) if isinstance(g, dict) else g).upper() for g in panel}
 labels = re.findall(r'data-barcode-label=\"([^\"]+)\"', svg)
 if not labels:
     print('FAIL: $sample map has no data-barcode-label elements')
@@ -1682,6 +1784,12 @@ if [[ -s "$plant_map" ]]; then
         echo "OK:   INT-PLANT-01-pt map labels both panels ($n_labels labels total)"
     else
         echo "FAIL: INT-PLANT-01-pt map has too few barcode labels ($n_labels) for both panels"
+        FAILED=1
+    fi
+    if grep -q 'data-barcode-label="psbA"' "$plant_map"; then
+        echo "OK:   INT-PLANT-01-pt map labels the psbA gene"
+    else
+        echo "FAIL: INT-PLANT-01-pt map does not label the psbA gene"
         FAILED=1
     fi
 fi

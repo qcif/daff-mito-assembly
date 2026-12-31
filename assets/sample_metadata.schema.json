@@ -222,7 +222,7 @@
 
         "barcodes": {
             "type": ["object", "null"],
-            "description": "Per-locus outcome from validation.tsv. Each pass or partial locus carries `frame_ok` (`true` / `false`); `false` means its length is not a whole number of codons, named in `frame_warning`.",
+            "description": "Per-locus outcome from validation.tsv. Each pass or partial locus carries `frame_ok` (`true` / `false`); `false` means its length is not a whole number of codons, named in `frame_warning`. `region` and `method` say what the sequence is: `CDS` / `protein_alignment`, or a primer-defined region such as `trnH-psbA spacer` / `primers`. Primer-defined loci carry primer positions and mismatches, and read `not_applicable` in the CDS-only fields.",
             "properties": {
                 "loci": { "type": "array" },
                 "n_passed": { "type": ["integer", "null"] },

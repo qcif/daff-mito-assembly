@@ -19,8 +19,12 @@
 <ul>
   <li>
     <b>Position</b>: genes in order around the genome, clockwise from
-    position 1. The notes above the map say when the sequence was rotated to
-    start at a standard gene.
+    position 1.
+    {% if assembly_view.rotation %}
+    The notes above the map say how the start was chosen.
+    {% elif assembly_view.plastid and assembly_view.plastid.substitution_applied %}
+    Position 1 is the start of the LSC, as in published genomes.
+    {% endif %}
   </li>
   <li><b>Outer and inner rings</b>: genes on the forward (+) and reverse (−) strands.</li>
   <li>

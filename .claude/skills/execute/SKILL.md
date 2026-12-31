@@ -38,6 +38,12 @@ Read ./tasks/$1_*.md and carry out the specified task.
 - Use sonnet agent(s) at your discretion for procedural tasks that shouldn't
   require complex reasoning.
 
+**Review**
+- For changes that result in UI changes (workflow report), render a report for
+  the user to review. Try to render one of mito-plastid only, unless both really
+  need to be reviewed. Present the report as a file:// URL so it can be easily
+  opened in the browser.
+
 **Task completion**
 - When the task is complete, ensure that any checklists in the task file are
   checked off, and move the task file to ./tasks/completed/.

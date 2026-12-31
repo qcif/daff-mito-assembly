@@ -166,7 +166,53 @@ BARCODE_DROPOUT_REASONS = {
         "The extracted ORF carries an internal stop codon under every "
         "configured genetic-code table."
     ),
+    "primer_site_not_found": (
+        "At least one primer has no binding site on the assembly within "
+        "the mismatch limit. The region may be missing from the assembly "
+        "or too diverged for these primers."
+    ),
+    "primers_not_paired": (
+        "Both primers have a binding site, but no two sites face each "
+        "other on one contig, so there is no sequence between them to "
+        "extract."
+    ),
+    "product_length_out_of_range": (
+        "The sequence between the primer sites is outside the accepted "
+        "length range for this locus."
+    ),
+    "multiple_products": (
+        "The primers match more than one region equally well and the "
+        "sequences differ, so no single barcode can be chosen."
+    ),
 }
+
+# How much of the reference protein a CDS barcode must cover to be called
+# full. Complete genes measure 0.97 or more; the ends of a protein vary.
+BARCODE_FULL_CDS_MIN_COVERAGE = 0.9
+BARCODE_CDS = "CDS"
+BARCODE_FULL_CDS = "Full CDS"
+BARCODE_PARTIAL_CDS = "Partial CDS"
+
+BARCODE_METHOD_PRIMERS = "primers"
+# Short button label for a primer-defined region, by a word in its name.
+BARCODE_REGION_LABELS = {
+    "spacer": "Intergenic barcode",
+    "intron": "Intron barcode",
+    "rRNA": "rRNA barcode",
+}
+
+# Shown for a barcode cut out between two primers rather than from the
+# gene it is named after.
+BARCODE_REGION_EXPLANATION = (
+    "This barcode is the {region}: the sequence between two standard "
+    "primers, not a whole gene. That is why its coordinates differ from "
+    "the gene drawn on the genome map. Protein identity, genetic code and "
+    "reading-frame checks do not apply."
+)
+BARCODE_NO_GENE_OVERLAP_EXPLANATION = (
+    "The primer sites do not overlap an annotated {gene} gene. Check that "
+    "this is the intended region before using the barcode."
+)
 
 # Explanatory text for a `partial` locus (task 51 §3.5) — distinct from
 # BARCODE_DROPOUT_REASONS above, which only ever describes a true
@@ -1600,6 +1646,7 @@ def barcodes_view(
                 BARCODE_FRAME_EXPLANATION
                 if locus.get('frame_ok') == 'false' else ''
             ),
+            **_primer_locus_view(locus),
         }
         for locus in loci if locus.get('status') in RECOVERED_STATUSES
     ]
@@ -1608,6 +1655,7 @@ def barcodes_view(
             **locus,
             'reason_text': BARCODE_DROPOUT_REASONS.get(
                 locus.get('reason'), locus.get('reason') or 'Unknown.'),
+            **_primer_locus_view(locus),
         }
         for locus in loci if locus.get('status') not in RECOVERED_STATUSES
     ]
@@ -1617,6 +1665,52 @@ def barcodes_view(
         'n_passed': barcodes.get('n_passed'),
         'n_partial': barcodes.get('n_partial'),
         'n_total': len(loci),
+    }
+
+
+def _cds_label(locus: dict) -> str:
+    """Whether a CDS barcode is the whole gene. Bundles written before
+    ``reference_coverage`` was recorded read plain "CDS"."""
+    if locus.get('status') == 'partial':
+        return BARCODE_PARTIAL_CDS
+    coverage = locus.get('reference_coverage')
+    if not coverage:
+        return BARCODE_CDS
+    return (
+        BARCODE_FULL_CDS
+        if float(coverage) >= BARCODE_FULL_CDS_MIN_COVERAGE
+        else BARCODE_PARTIAL_CDS)
+
+
+def _primer_locus_view(locus: dict) -> dict:
+    """Extra display fields for a primer-defined barcode. Bundles written
+    before the panel had any carry no ``method``."""
+    if locus.get('method') != BARCODE_METHOD_PRIMERS:
+        return {
+            'is_primer_defined': False, 'region_label': _cds_label(locus)}
+    names = {'region': locus['region'], 'gene': locus['gene']}
+    primers = [
+        {
+            'direction': side.capitalize(),
+            'name': locus[f'{side}_primer'],
+            'sequence': locus.get(f'{side}_primer_seq', ''),
+            'start': locus[f'{side}_start'],
+            'end': locus[f'{side}_end'],
+            'mismatches': locus[f'{side}_mismatches'],
+        }
+        for side in ('forward', 'reverse')
+    ]
+    return {
+        'is_primer_defined': True,
+        'region_label': next(
+            (label for word, label in BARCODE_REGION_LABELS.items()
+             if word in locus['region']), locus['region']),
+        'region_explanation': BARCODE_REGION_EXPLANATION.format(**names),
+        'overlap_warning': (
+            BARCODE_NO_GENE_OVERLAP_EXPLANATION.format(**names)
+            if locus['gene_overlap'] == 'false' else ''),
+        'primers': primers,
+        'n_weaker': int(locus['weaker_products_ignored']),
     }
 
 

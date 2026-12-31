@@ -3,13 +3,23 @@
 {% call doc_modal("doc-barcodes", "How barcodes are recovered") %}
 <h6>What was done</h6>
 <p>
-  Each kind of organelle has a fixed panel of barcode genes. Each gene was cut
-  from the assembled genome where it was annotated, then checked:
+  Each kind of organelle has a fixed panel of barcodes. Protein-coding genes
+  were cut from the assembled genome where they were annotated, then checked:
 </p>
 {{ static.img['doc-barcodes.svg'] | safe }}
 
+{% if (barcodes_view.recovered + barcodes_view.dropped) | selectattr('is_primer_defined') | list %}
+<p class="mt-3 mb-0" id="doc-barcodes-primers">
+  Barcodes that do not code for protein (spacers, introns and rRNA) skip these
+  checks. The workflow finds where two standard PCR primers would bind, and
+  takes the sequence between them. Click the <b>Region</b> button to see the
+  primers.
+</p>
+{% endif %}
+
 <h6 class="mt-3">What the values mean</h6>
 <ul>
+  <li><b>Region</b>: which part of the genome the barcode covers.</li>
   <li><b>Identity</b>: similarity to the closest reference protein.</li>
   <li><b>Genetic code</b>: the NCBI translation table that the gene was read with.</li>
   <li>
@@ -19,9 +29,6 @@
   <li>
     {{ render_badge('frame', 'info') }} the length is not a multiple of three, so
     a base is probably missing or extra. The barcode is still supplied.
-  </li>
-  <li>
-    <code>invalid_length</code> (rare): no usable sequence could be cut out.
   </li>
 </ul>
 
