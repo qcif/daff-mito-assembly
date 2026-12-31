@@ -1,7 +1,7 @@
-{# An info badge with a hover tooltip.
+{# An info badge: either a hover tooltip or a button that opens a
+   documentation modal, never both.
 
-   Tooltip content is either plain text (`text`) or, in a call block,
-   simple HTML:
+   Tooltip content is plain text (`text`) or, in a call block, simple HTML:
 
      info_badge("Plain text.")
      call info_badge() ... <b>Raw</b>: all bases<br> ... endcall
@@ -9,24 +9,25 @@
    Both are attribute-escaped here. Autoescape is off, so sample-derived
    values inside a call block must be escaped by the caller.
 
-   `modal` is the ID of a documentation modal: the badge becomes a button
-   that opens it. `about` completes its label, "About ...". #}
+   Modal badges take the modal's ID, and `about` to complete the
+   screen-reader label "About ...":
+
+     info_badge(modal="doc-coverage-gate", about="the coverage gate") #}
 {% macro info_badge(text="", class_list="", placement="top", modal=None, about="this section") %}
-{%- set content = (caller() if caller else text) | trim -%}
 {%- if modal -%}
 <button
   type="button"
   class="info-badge info-badge-modal bg-info text-dark {{ class_list }}"
-  title="{{ content | e }}"
   aria-label="About {{ about | e }}"
   data-bs-toggle="modal"
   data-bs-target="#{{ modal }}"
+>&#9432;</button>
 {%- else -%}
 <span
   class="info-badge {{ class_list }}"
-  title="{{ content | e }}"
-{%- endif %}
+  title="{{ (caller() if caller else text) | trim | e }}"
   {% if caller %}data-bs-html="true"{% endif %}
   data-bs-placement="{{ placement }}"
->&#9432;{% if modal %}</button>{% else %}</span>{% endif %}
+>&#9432;</span>
+{%- endif %}
 {% endmacro %}

@@ -48,9 +48,9 @@ implementation detail.
 - **Report size.** Figures are small inline SVG or plain HTML. Budget:
   the modals together add no more than about 60 kB to a report (the
   existing plastid graph figure alone is 14 kB).
-- **Tooltips stay.** Every badge keeps a hover tooltip. A badge that
-  opens a modal keeps a one-line tooltip too, so hover still answers
-  "what is this" and click answers "how was it worked out".
+- **Tooltip or modal, never both.** A badge that opens a modal has no
+  tooltip: the modal replaces it, so the reader is prompted to click
+  (user decision at the checkpoint review, 2026-12-31).
 - **Negative clarity (principle 7).** The documentation must describe
   `fail`, `no_assembly`, `no_barcode` and `low_coverage` consistently
   with spec §2.1.3 and §6a.4. `low_coverage` is a real, partial result
@@ -110,7 +110,7 @@ entry point for both features. Intended use:
   <b>Clean</b>: bases left after quality filtering.
 {% endcall %}
 
-{{ info_badge("How the coverage gate decides.", modal="doc-coverage-gate") }}
+{{ info_badge(modal="doc-coverage-gate", about="the coverage gate") }}
 ```
 
 - **Plain string or block.** A block body is the tooltip's HTML. Both
@@ -191,9 +191,8 @@ entry point for both features. Intended use:
 - **No modal badges inside modals.** Where the thing being documented
   lives in a modal (annotation statistics, subsampling), the modal badge
   sits on the main page beside the button that opens it.
-- **Tooltip on a modal badge.** Trigger on hover only, or hide the
-  tooltip when the modal opens, so it is not left open when focus
-  returns to the badge.
+- **No tooltip on a modal badge.** It carries an `aria-label` for screen
+  readers and nothing on hover.
 - **IDs.** All documentation modal IDs start with `doc-`. Tests rely on
   this prefix.
 
@@ -413,7 +412,7 @@ the spec has known stale passages.
   (measured on the assembly after the fact, not estimated beforehand).
 - **Figure:** yes, static. One schematic depth trace annotated with an
   even stretch, a dip and a doubled stretch.
-- **Also:** the heading's long tooltip shortens to one line. The
+- **Also:** the heading's long tooltip is replaced by the modal. The
   per-contig badge tooltips come from Python and stay plain text.
 - **Sources:** the task 83 brief, `depth_view()` in
   `bin/report/report.py`.
@@ -444,12 +443,14 @@ Reformat these as rich tooltips (bold term, one line each):
 - **Estimated coverage** chart: Recruited / Subsampled / Assembled, and
   what the dashed lines are.
 
-Shorten these to one line, since the modal now carries the detail:
+Shorten **Estimate basis** to one line, since the coverage-gate modal now
+carries the detail.
 
-- **Estimate basis**, **Assembly graph**, **Genome annotation**,
-  **Read depth along the target**.
+Replace the tooltip badge with a modal badge: **Assembly graph**,
+**Genome annotation**, **Read depth along the target**. Anything the old
+tooltip said that is worth keeping goes in the modal.
 
-Add a one-line tooltip (and modal badge) where none exists today:
+Add a modal badge where there is no badge today:
 Key findings, Homology, Recovered barcodes, Annotation cross-checks,
 Plastid quadripartite structure, Annotation statistics.
 
@@ -472,7 +473,7 @@ Macro behaviour:
 - Text containing `"`, `<` and `&` does not terminate the attribute or
   inject an element, in both forms.
 - A badge with `modal=` renders as a button with the modal trigger
-  attributes, an `aria-label`, the info-blue class and a tooltip; a
+  attributes, an `aria-label` and the info-blue class, and no tooltip; a
   badge without it renders none of the modal attributes.
 
 Wiring, for each of: `animal_mt` ok, `plant_pt` ok, `low_coverage`,
@@ -528,8 +529,8 @@ graph and map SVGs are present), plus one terminal-status report.
 the pipeline. Check, and record the results in Outcomes:
 
 - Each modal opens by mouse, by Tab then Enter, and by Tab then Space;
-  Escape closes it; focus returns to the badge with no tooltip stuck
-  open.
+  Escape closes it; focus returns to the badge. Hovering a modal badge
+  shows no tooltip.
 - Rich tooltips show their formatting, stay inside the window at the
   right-hand edge and at a narrow width, and appear above
   `#subsamplingModal`.
@@ -563,9 +564,9 @@ does not cover this work; the unit tests and manual checks do.
 
 ## 8. Spec updates
 
-- spec §6a.1: add a "self-documenting" design element. Info badges give
-  a hover tooltip, which may hold simple formatted HTML (list what is
-  allowed); a blue badge also opens a documentation modal; the rule for
+- spec §6a.1: add a "self-documenting" design element. Grey info badges
+  give a hover tooltip, which may hold simple formatted HTML (list what is
+  allowed); blue ones open a documentation modal instead; the rule for
   tooltip versus modal; documentation is inlined, and its numbers come
   from the render context.
 - spec §6a.2: in each tab's row, name the components that carry a
@@ -638,7 +639,7 @@ user's review of the rendered reports before the other nine modals.
   excludes those strings.
 - **Checked in headless Chrome 1920 px and 500 px wide**, on real
   `animal_mt` and `plant_pt` output: opens by mouse, Enter and Space;
-  Escape closes it and focus returns with no tooltip left open; tooltips
+  Escape closes it and focus returns; modal badges show no tooltip; tooltips
   stay in the window and above `#subsamplingModal`; no scrolling at
   1080p; graph and map modals still open; a cloned DOM (as "Save as
   read-only" makes) still works. Firefox not checked yet.

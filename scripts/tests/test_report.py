@@ -3302,14 +3302,14 @@ class TestInfoBadgeMacro(unittest.TestCase):
 
     def test_modal_badge_is_a_labelled_button(self):
         badge, _ = self._badge(
-            '{{ info_badge("How.", modal="doc-x", about="the gate") }}')
+            '{{ info_badge(modal="doc-x", about="the gate") }}')
         self.assertEqual(badge["tag"], "button")
         attrs = badge["attrs"]
         self.assertEqual(attrs["type"], "button")
         self.assertEqual(attrs["data-bs-toggle"], "modal")
         self.assertEqual(attrs["data-bs-target"], "#doc-x")
         self.assertEqual(attrs["aria-label"], "About the gate")
-        self.assertEqual(attrs["title"], "How.")
+        self.assertNotIn("title", attrs)
         self.assertIn("bg-info", badge["classes"])
 
     def test_tooltip_only_badge_has_no_modal_attributes(self):
