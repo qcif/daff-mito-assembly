@@ -177,6 +177,18 @@ class TestClassifyRecovery(unittest.TestCase):
             {"gene": "COX1", "status": "pass"}])
         self.assertEqual(r["completeness"], "complete")
 
+    def test_missing_primer_site_does_not_affect_completeness(self):
+        def with_reason(reason):
+            return recover(rows_=rows(COX1="pass", COX2="pass") + [
+                {"gene": "CYTB", "status": "not_found", "reason": reason}])
+        r = with_reason("primer_site_not_found")
+        self.assertEqual(r["completeness"], "complete")
+        self.assertEqual(r["loci_not_found"], [])
+        for reason in ("primers_not_paired", "not_found"):
+            r = with_reason(reason)
+            self.assertEqual(r["completeness"], "partial")
+            self.assertEqual(r["loci_not_found"], ["CYTB"])
+
     def test_absent_panel_locus_is_unknown(self):
         r = recover(rows_=rows(COX1="pass", COX2="pass"))
         self.assertEqual(r["completeness"], "unknown")
@@ -318,6 +330,10 @@ class TestPanelLoci(unittest.TestCase):
             path = write_json(Path(td) / "l.json", {"animal_mt": ["COX1"]})
             self.assertEqual(collate.panel_loci(path, "animal_mt"), ["COX1"])
             self.assertEqual(collate.panel_loci(path, "plant_pt"), [])
+            path = write_json(Path(td) / "p.json", {
+                "plant_pt": ["rbcL", {"gene": "psbA", "method": "primers"}]})
+            self.assertEqual(
+                collate.panel_loci(path, "plant_pt"), ["rbcL", "psbA"])
         self.assertEqual(collate.panel_loci(None, "animal_mt"), [])
 
 

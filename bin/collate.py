@@ -33,6 +33,8 @@ from pathlib import Path
 # with a standalone Nextflow repro that a bin/ subpackage imports
 # cleanly from a sibling script).
 from annotation_gff import build_alias_index, canonicalise
+from insilico_pcr import REASON_SITE_NOT_FOUND
+from locus_panel import gene_names
 from report.report import render as render_report
 from report.utils import DIAGNOSTIC_NOT_APPLICABLE, describe_schema_error
 from src import logs
@@ -367,7 +369,7 @@ def classify_recovery(
 
     by_locus = {}
     for row in locus_rows:
-        by_locus.setdefault(row.get("gene"), []).append(row.get("status"))
+        by_locus.setdefault(row.get("gene"), []).append(row)
     absent = [gene for gene in panel if gene not in by_locus]
 
     if target_length_bp is None:
@@ -387,9 +389,14 @@ def classify_recovery(
         return recovery
 
     # A multi-copy locus counts as missing only if every row is not_found.
+    # A missing primer site does not count: the site may have diverged, so
+    # it says nothing about how complete the assembly is.
     missing = [
         gene for gene in panel
-        if all(st == LOCUS_NOT_FOUND for st in by_locus[gene])
+        if all(
+            row.get("status") == LOCUS_NOT_FOUND
+            and row.get("reason") != REASON_SITE_NOT_FOUND
+            for row in by_locus[gene])
     ]
     reasons = []
     if target_length_bp < min_fraction * expected_min_bp:
@@ -448,10 +455,10 @@ def kingdom_organelle(assembly_target: str) -> tuple:
 
 
 def panel_loci(locus_panel_path, assembly_target) -> list:
-    """The barcode panel for a target from assets/loci.json, or [] if
-    the file or target entry is absent."""
+    """The barcode panel's gene names for a target from
+    assets/loci.json, or [] if the file or target entry is absent."""
     panel = read_json(locus_panel_path) or {}
-    return list(panel.get(assembly_target) or [])
+    return gene_names(panel.get(assembly_target))
 
 
 def parse_assembly_info(path):

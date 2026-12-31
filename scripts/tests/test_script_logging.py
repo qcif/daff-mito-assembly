@@ -35,6 +35,7 @@ import collate  # noqa: E402
 import contig_bucket  # noqa: E402
 import coverage_gate  # noqa: E402
 import intake_reads  # noqa: E402
+import locus_panel  # noqa: E402
 import organelle_map  # noqa: E402
 import parse_samplesheet  # noqa: E402
 import plastid_canonicalise  # noqa: E402
@@ -93,6 +94,10 @@ def write(tmp_path):
 # ---------------------------------------------------------------------------
 # 1. Every script
 # ---------------------------------------------------------------------------
+
+def locus_panel_args(write):
+    return [ASSETS / 'loci.json']
+
 
 def parse_samplesheet_args(write):
     return ['--samplesheet', write('s.csv', [
@@ -235,6 +240,7 @@ def run_report_args(write):
 
 
 ENTRY_POINTS = [
+    (locus_panel, locus_panel_args),
     (parse_samplesheet, parse_samplesheet_args),
     (intake_reads, intake_reads_args),
     (recruit_filter, recruit_filter_args),

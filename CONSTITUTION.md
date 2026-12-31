@@ -110,10 +110,11 @@ mode is a marker + skip-to-COLLATE, not a run abort
 ### 9. Locus panel is versioned config, not hardcoded.
 
 The extraction panel is parsed at runtime from a versioned config
-(`assets/loci.json`, schema `wf5/loci-panel/v1`), grouped by origin
-(`animal_mt`, `plant_pt`, `plant_mt`), values are canonical NCBI gene
-symbols. The panel evolves with Taxodactyl's accepted-loci set; the two
-must not drift ([brief.md §3.7](brief.md),
+(`assets/loci.json`, schema `wf5/loci-panel/v2`), grouped by origin
+(`animal_mt`, `plant_pt`, `plant_mt`), loci are named by canonical NCBI
+gene symbol; a non-coding barcode also declares its primers. The panel
+evolves with Taxodactyl's accepted-loci set; the two must not drift
+([brief.md §3.7](brief.md),
 [spec §4.3](spec/04-reference-data.md#43-protein-panel-for-miniprot_extract)).
 
 ### 10. Reference bundle is versioned, immutable, and provenance-tracked.

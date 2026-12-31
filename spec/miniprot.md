@@ -182,9 +182,8 @@ re-align externally.
   amount of junction accuracy — acceptable for barcode extraction where
   we're aligning to the CDS, not annotating every exon-intron boundary.
 - **Does not consume nucleotide references.** rRNA (12S, 16S) and tRNA
-  (trnL) barcodes cannot be extracted with miniprot; those need a
-  BLAST/nhmmer-based path if we later expand the panel beyond
-  protein-coding loci ([tasks/3_refdata.md §2.3](../tasks/completed/3_refdata.md)
+  (trnL) barcodes cannot be extracted with miniprot. They are extracted by
+  primer search instead (plan §2.3) ([tasks/3_refdata.md §2.3](../tasks/completed/3_refdata.md)
   notes this exclusion).
 - **No profile/HMM support yet.** The paper flags HMMER-profile queries
   as future work — right now we hand it explicit protein FASTAs, which
