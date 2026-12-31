@@ -91,12 +91,21 @@ td.column-flag_name {
   cursor: help;
   color: var(--bs-gray);
 }
-/* A badge that opens a documentation modal: a filled info-blue pill. */
+/* A badge that opens a documentation modal: a filled info-blue circle. */
 .info-badge-modal {
-  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
   border: 0;
-  font-size: 0.8rem;
+  border-radius: 50%;
+  font-size: 1.1rem;
+  line-height: 1;
   vertical-align: middle;
+  cursor: pointer;
 }
 .info-badge-modal:hover {
   filter: brightness(0.92);
