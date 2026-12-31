@@ -5,7 +5,7 @@
 <path d="M168 63H197" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-barcodes-arrow)"/>
 <text x="183" y="56" font-size="12" fill="#6c757d" text-anchor="middle">yes</text>
 <rect x="200" y="40" width="160" height="46" rx="6" fill="#f8f9fa" stroke="#6c757d"/>
-<text x="280" y="60" font-size="14" fill="#212529" text-anchor="middle">Similar to the</text>
+<text x="280" y="60" font-size="14" fill="#212529" text-anchor="middle">Similar to a</text>
 <text x="280" y="77" font-size="14" fill="#212529" text-anchor="middle">reference protein?</text>
 <path d="M360 63H389" fill="none" stroke="#6c757d" stroke-width="1.5" marker-end="url(#doc-barcodes-arrow)"/>
 <text x="375" y="56" font-size="12" fill="#6c757d" text-anchor="middle">yes</text>

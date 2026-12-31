@@ -626,6 +626,11 @@ merged or dropped.
 - **Modal badge style:** the same "ⓘ" as the other badges in Bootstrap's
   `text-primary`, with no background (user decision at the checkpoint
   review).
+- **Annotation statistics badge** sits in the title of the statistics
+  modal, not beside its button, at the user's request. This is an exception
+  to "No modal badges inside modals" (§3.3) and its test (§6): the
+  documentation modal opens over the statistics, which stay open behind it.
+  `info-badge-lg` had no other use and was removed.
 - **Added macro argument:** `about=` supplies the badge's `aria-label`.
 - **Estimated coverage tooltip** also covers "Mapped (median)", a bar
   that task 83 added and §5.1 does not list.

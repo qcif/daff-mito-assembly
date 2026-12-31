@@ -3491,12 +3491,21 @@ class TestDocModals(unittest.TestCase):
                     "#" + DOC_PREFIX)}
             self.assertEqual(sorted(modals), sorted(targets), msg=name)
 
-    def test_nothing_is_nested_in_another_modal(self):
+    def test_no_doc_modal_is_nested_in_another_modal(self):
         for name, html in self._pages():
             for e in _elements(html):
-                if "doc-modal" in e["classes"] \
-                        or "info-badge-modal" in e["classes"]:
+                if "doc-modal" in e["classes"]:
                     self.assertFalse(e["in_modal"], msg=(name, e))
+
+    def test_only_the_annotation_confidence_badge_is_inside_a_modal(self):
+        html = self._full_render(INT_ANIMAL_METADATA)
+        inside = [
+            e["attrs"]["data-bs-target"] for e in _elements(html)
+            if "info-badge-modal" in e["classes"] and e["in_modal"]]
+        self.assertEqual(inside, ["#doc-annotation-confidence"])
+        title = html[html.index('id="confidenceModalLabel"'):]
+        title = title[:title.index("</h5>")]
+        self.assertIn('data-bs-target="#doc-annotation-confidence"', title)
 
     def test_element_ids_are_unique(self):
         for name, html in self._pages():

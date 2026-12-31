@@ -102,17 +102,19 @@ td.column-flag_name {
   line-height: 1;
   cursor: pointer;
 }
-/* For a badge that stands alone or beside a button, not in line with text. */
-.info-badge-lg {
-  font-size: 1.5rem;
-  line-height: 1;
-}
 .info-badge-modal:hover {
   filter: brightness(0.8);
 }
 .info-badge-modal:focus-visible {
   outline: 2px solid var(--bs-dark);
   outline-offset: 2px;
+}
+/* A documentation modal opened from another modal covers and dims it. */
+.modal-backdrop ~ .modal-backdrop {
+  z-index: 1061;
+}
+.doc-modal {
+  z-index: 1062;
 }
 .doc-modal .modal-body h6 {
   font-weight: bold;

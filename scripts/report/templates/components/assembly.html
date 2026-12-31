@@ -343,7 +343,6 @@
           data-bs-target="#confidenceModal">
           Annotation statistics
         </button>
-        {{ info_badge(modal="doc-annotation-confidence", about="annotation statistics", class_list="info-badge-lg") }}
         {% endif %}
         {% if annotation_gff_src %}
         <a class="btn btn-primary" download="organelle_annotation.gff" href="{{ annotation_gff_src }}">
@@ -440,8 +439,9 @@
     <div class="modal-dialog modal-dialog-scrollable modal-xl">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title" id="confidenceModalLabel">
-            Annotation confidence
+          <h5 class="modal-title">
+            <span id="confidenceModalLabel">Annotation confidence</span>
+            {{ info_badge(modal="doc-annotation-confidence", about="annotation confidence") }}
           </h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal"
             aria-label="Close"></button>
