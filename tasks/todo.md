@@ -14,14 +14,13 @@ sections are unscheduled backlog.
   are correctness tests and cannot measure workflow performance
   ([spec §5.1](../spec/05-test-data.md#51-the-integration-fixtures-are-correctness-tests-not-benchmarks)):
   subsampled to a 60-min CI budget, old public SRA predating the
-  R10.4.1 SUP chemistry the pipeline assumes, one sample per target,
-  and `plant_pt` / `plant_mt` are the same accession. Every threshold
+  R10.4.1 SUP chemistry the pipeline assumes, and one sample per
+  target. Every threshold
   in `nextflow.config` is provisional until swept against real data,
   and performance should be materially better than any fixture figure.
 
   Needs: modern ONT (R10.4.1, SUP-basecalled) at realistic submission
-  depth, more than one taxon per target, and `plant_pt` / `plant_mt`
-  from *different* samples. This is what
+  depth, and more than one taxon per target. This is what
   [spec §9](../spec/07-open-questions.md#9-fine-tuning-post-prototype-benchmarking)
   tunes against — several of its items are currently unanswerable
   without it.
@@ -34,40 +33,6 @@ sections are unscheduled backlog.
   representative.
 
 ### Integration fixtures
-
-- (task 25, 2026-08-03; superseded 2026-09-02 by task 35) **`INT-PLANT-01-mt`
-  needs replacing with a deeper-sequenced plant sample.** Task 35's two-floor
-  gate means this fixture no longer soft-fails: at **28.48×** mitochondrial
-  depth (after task 28's panel change and RECRUIT MAPQ repair) it clears the
-  10× hard floor and assembles as `low_coverage`, sitting between the two
-  floors rather than below both. The recruited pool is still 70.5 % plastid
-  and only ~726 kb of it genuinely mitochondrial, so this remains correct
-  behaviour, not a fixture bug — a sample that only clears the *hard* floor
-  is exactly what `low_coverage` exists to describe, and it is worth *far*
-  less as a validation fixture than one that clears the *warn* floor: it can
-  exercise the `plant_mt` assembly arm but not validate its output quality.
-
-  Consequence: `INT-PLANT-01-mt` now reaches METAFLYE, BANDAGE_NG, BIN_TARGET
-  and beyond for the first time (task 35 §8) — the `plant_mt` branch of C3,
-  including the sibling-organelle discrimination
-  [task 23](completed/23_bin_target_recalibration.md) built and the
-  `emit: all` multi-contig path, is exercised by real data again, not only
-  unit tests. But it is still left off `tests/integration/assertions.sh`'s
-  `ASSEMBLING_SAMPLES`, so none of the downstream biology assertions
-  (assembly bounds, binning bounds, barcode/annotation checks) run against
-  it yet — wiring those up, replacing this fixture with one that clears the
-  *warn* floor, or both, is **task 36**, not resolved here. [Task
-  26](26_binning_marker_genes.md)'s §2 go/no-go gate also still lacks the
-  real-data evidence it was scoped to consume until task 36 lands; re-read
-  that task's premise before starting it.
-
-  A replacement that clears 30× *mitochondrial* depth after the sibling
-  split would let the fixture validate rather than merely exercise the
-  `plant_mt` arm. `tests/integration/expected/plant_mt/{assembly,bin}_bounds.json`
-  are retained but unasserted, and `tests/integration/assertions.sh`
-  restores the `plant_mt` blocks by adding the sample back to
-  `ASSEMBLING_SAMPLES`. See
-  [spec §5](../spec/05-test-data.md) for the fixture-staging procedure.
 
 - (task 68, 2026-10-20) **Consider deleting old integration-test fixture
   versions from Azure.** `test-data/wf5/<version>/` keeps every fixture
@@ -159,17 +124,6 @@ sections are unscheduled backlog.
   48.4% identity — no aphid in the panel) is very plausibly a genuine
   indel between distant homologs, not a translation-table bug — i.e. it's
   item 2 below (panel breadth), not something task 38 owns.
-- (task 30, 2026-08-05) **`codon_blocks()` treats intron ops (`N`/`U`/`V`)
-  the same as frameshift ops (`F`/`G`): dropped from translation, not
-  spliced into a proper multi-exon reading frame.** This is correct
-  for every locus in the current barcode panel (verified
-  intron-free for the tested fixtures) but is a simplification for
-  genuinely intron-containing genes — `plant_mt`'s `nad1` is the known
-  case (trans-spliced, multiple exons). `INT-PLANT-01-mt` never
-  reaches `EXTRACT_BARCODES` (soft-fails the coverage gate — see the
-  Integration fixtures item above), so this has never been exercised
-  against a real intron. Revisit if/when a `plant_mt` fixture that
-  reaches this stage lands.
 
 - (task 82, 2026-12-30) **`frame_ok` misses indels that cancel out.** It
   only tests length, so `cob` on `INT-PLANT-01-mt` reads `true` with six
@@ -202,27 +156,6 @@ sections are unscheduled backlog.
   "corrected" call. (b) — trimming the over-extended span itself — is
   untouched and still open.
 
-### Reference data
-
-- (task 28, 2026-08-03) **Mask the `plant_mt` panel against the full
-  RefSeq plastid set, not the 101-genome `plant_pt` panel.** Task 28
-  masks NUPTs by aligning RefSeq Viridiplantae mitogenomes against
-  `recruit/plant_pt.fa` — 101 genomes, 15 Mb. NUPTs derive from the
-  *donor lineage's own* plastome, so a NUPT from a lineage absent from
-  those 101 genomes is not found and stays unmasked. This is the most
-  likely explanation for the residual signal task 28 measured: under
-  C3's own `map-ont` metric, plastid contigs still score 0.31–0.35
-  against the masked panel (up from 0.01–0.06 against the Vigna seed).
-  The sibling margins stay wide (−0.65, −0.69) so nothing is broken,
-  but a fuller mask would push them back toward the −0.9 range.
-
-  `validate/refseq_pt.fa` (2.36 GB, 15 233 genomes) is the obvious
-  reference. **It is not free:** an `asm20 -I 8G` alignment of the
-  259 MB mitogenome set against it was OOM-killed on a 128 GB
-  workstation. Needs a chunked or lower-`-I` strategy, and a re-run of
-  task 28 §5.1's measurements to show the margin actually improves
-  before the extra build cost is worth taking.
-
 ### Recruitment
 
 - (task 28 §10, 2026-08-04) **`params.recruit_thresholds` ship at 0/0 —
@@ -230,8 +163,7 @@ sections are unscheduled backlog.
   RECRUIT's MAPQ filter cannot currently be raised: every non-zero value
   moves an integration fixture outside its expected coverage bounds
   (`animal_mt` and `plant_pt` leave their bands at `min_aligned_frac`
-  0.1–0.2; `plant_mt` collapses 28.48× → 7.34×). Revisit once the
-  deeper `plant_mt` fixture above lands, then sweep per
+  0.1–0.2). Revisit once the benchmark data above lands, then sweep per
   [spec §9 item 1](../spec/07-open-questions.md#9-fine-tuning-post-prototype-benchmarking).
   Purity data for the sweep is in task 28 §10.2.
 
@@ -242,13 +174,12 @@ sections are unscheduled backlog.
   it, with its own confidence label (single-read ONT error, NUMT risk).
   If built, revisit whether the coverage hard floor is still needed.
 
-- (task 79, 2026-12-30) **Plant floors on an aligned basis.** Plant
-  targets still decide on whole reads, which over-state depth: on the
-  fixtures `plant_pt` reads 254x whole, 146x aligned, 154x self-mapped,
-  and `plant_mt` 28.5x, 5.8x, 6x. Aligned is the better basis, but on
-  the 10x floor it would fail the `plant_mt` fixture and client
-  barcode21 (13.3x to 7.6x). Set plant hard floors on that basis first,
-  as task 79 did for `animal_mt`.
+- (task 79, 2026-12-30) **`plant_pt` floor on an aligned basis.** The
+  target still decides on whole reads, which over-state depth: the
+  fixture reads 254x whole, 146x aligned, 154x self-mapped. Aligned is
+  the better basis, but on the 10x floor it would fail client barcode21
+  (13.3x to 7.6x). Set the hard floor on that basis first, as task 79
+  did for `animal_mt`.
 
 - (task 28 §10, 2026-08-04) `INT-ANIMAL-01`'s assembly length is not
   stable across recruitment changes — it exceeds `max_cov`, so a
@@ -259,22 +190,15 @@ sections are unscheduled backlog.
   and Flye still varies between runs, so assembly length will not
   stabilise. Task 76's rotation stabilises coordinates, not length.
 
-- (task 79, 2026-12-30) **`INT-PLANT-01-mt` can lose `cox1` between
-  runs.** On identical gated reads Flye gave 422,015 bp with every locus
-  twice and 378,696 bp without `cox1` once (at 4 CPUs rather than CI's
-  2), which fails the `recovery.completeness` assertion. If the nightly
-  fails this way, relax the assertion for this fixture or replace it.
-
 - (task 76, 2026-10-21) **Follow-up from animal_mt rotation.** A
   circular-aware C8 crosscheck, so an annotator call and a miniprot
   call on either side of the origin count as agreeing; still worth
-  having as a safety net for `no_anchor` and `plant_mt` circles.
+  having as a safety net for `no_anchor` circles.
 
 - (task 75, 2026-10-22) **Follow-ups from tandem-duplicate collapse.**
   (a) Choose which copy to keep by annotation quality, or build a
   consensus of the copies. (b) Tandem detection for `plant_pt` (C4
-  rebuilds the circle from the graph) and `plant_mt` (genuine
-  repeats).
+  rebuilds the circle from the graph).
 
 ## Open design questions
 
@@ -316,13 +240,7 @@ sections are unscheduled backlog.
   the start from `workflow.start` (launcher time) and the end from the
   clock inside the `COLLATE` container (UTC). East of UTC the end falls
   before the start and wall time shows 00:00:00. Pass both with an offset.
-- (task 83, 2026-12-31) **Depth chart scale on `plant_mt`.** Peaks of
-  chloroplast reads (100-360x) flatten the 5x baseline. Consider cutting
-  the axis and labelling the peaks.
-- (task 83, 2026-12-31) A depth ring on the organelle map, if wanted.
-- (task 83, 2026-12-31) **`plant_mt` reports name MITOS2.** "Annotation
-  cross-checks" lists it for every mitochondrion, but it only runs on
-  `animal_mt`. The same text misspells "independent".
+- (task 83, 2026-12-31) "Annotation cross-checks" misspells "independent".
 
 ## Test + CI backlog
 
@@ -396,12 +314,6 @@ sections are unscheduled backlog.
 
 ## From task 64 (§7 follow-up)
 
-- plant_mt: the panel is still the RefSeq 237 one carried over from
-  v2026.10_1. Rebuilding it picks up the `orfB` → `atp8` alias fix, and
-  its five unflagged no-hits need review if plant_mt is used:
-  `rps14` NC_029182.1 (*Brassica nigra*) is very likely not rps14, and
-  four divergent *Ulva* records (`atp4`, `rpl5`, `rps10`, `rps4`) are
-  unclear (see task 64 Outcomes).
 - Label check: within a linked group of suspects, the lowest own-gene
   score is flagged first. Two mislabels from different genera that hit
   each other strongly could outscore their victims' own-gene scores, and
