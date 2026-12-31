@@ -2856,7 +2856,7 @@ class TestDiagnosticNotices(unittest.TestCase):
             for name in self.IDS})
 
     def test_notice_shown_only_for_the_missing_picture(self):
-        for name, element_id in self.IDS.items():
+        for name in self.IDS:
             with self.subTest(missing=name):
                 metadata = self._metadata({name: self.REASON})
                 page = _render(metadata)

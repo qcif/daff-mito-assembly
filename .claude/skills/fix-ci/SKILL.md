@@ -57,6 +57,12 @@ run ID; otherwise find out what is red.
   `withName` entry in `conf/containers.config`.
 - **No-latest-tag check**: pin a version tag in `conf/containers.config`.
 - **flake8**: run `$CLAUDE_VENV/bin/flake8 scripts/ bin/ --exclude=scripts/report/static/`.
+  CI also installs `flake8-bugbear` (`B` codes), so a venv without it passes
+  locally and fails in CI. Check `flake8 --version` lists bugbear; if not,
+  `pip install flake8 flake8-bugbear` into a scratch venv and use that. A
+  flake8 failure also skips the unit tests in the same job, so run
+  `COVERAGE_FAIL_UNDER=100 bash scripts/pytest.sh` too. Last seen: B007
+  (unused loop variable).
 - **Stub end-to-end**: every process `stub:` block must create all
   declared outputs; check the layout assertions in `tests.yml`.
 - **SIGPIPE under `pipefail`** (`Integration tests`, fixtures or
